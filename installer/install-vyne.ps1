@@ -1,0 +1,116 @@
+param([string]$Folder, [switch]$Uninstall, [switch]$NoPrompt)
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$vise = Join-Path $here 'vise'
+$from = Join-Path $here 'plugins'
+if (-not $Folder) { $Folder = $env:VYNE_FOLDER }
+$ask = -not $NoPrompt -and -not [Console]::IsInputRedirected
+
+function Stop-Install([string]$text) { Write-Host ''; Write-Host $text -ForegroundColor Yellow; exit 1 }
+function Get-Hash([string]$path) { if ([IO.File]::Exists($path)) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash } }
+function Test-Emulator([string]$dir) {
+    $dir -and [IO.Directory]::Exists($dir) -and @(Get-ChildItem -LiteralPath $dir -File -Filter '*.exe' | Where-Object { $_.Name -ne 'game_scarlett_master.exe' }).Count
+}
+function Find-Vise([string]$dir) {
+    if ([IO.File]::Exists((Join-Path $dir 'vise_core.dll')) -and [IO.File]::Exists((Join-Path $dir 'xinput1_4.dll'))) { $dir }
+}
+function Find-Emulator([string]$path, [string]$mode) {
+    $text = [IO.File]::ReadAllText((Join-Path $vise 'Install-VISE.cmd'))
+    $a = $text.IndexOf('#__VISE_PS_START__')
+    $z = $text.IndexOf('# Entry Point: CLI Mode')
+    if ($a -lt 0 -or $z -lt $a) { throw 'vise\Install-VISE.cmd is not the one that came with VYNE.' }
+    $env:VISE_BUNDLE_DIR = $here
+    $picked = & {
+        param($code, $path, $mode)
+        . ([scriptblock]::Create($code))
+        if ($path) { Resolve-ExplicitTargetPath -RawPath $path -Mode $mode } else { Resolve-TargetRunnerFolder -Mode $mode }
+    } $text.Substring($a, $z - $a) $path $mode
+    if ($picked) { @($picked)[-1].DirPath }
+}
+function Invoke-Vise([string]$what, [string]$dir) {
+    $rest = if ($what -eq 'install') { ' --no-trainer' } else { '' }
+    $p = Start-Process -FilePath (Join-Path $vise 'Install-VISE.cmd') -ArgumentList "/$what `"$dir`"$rest" -NoNewWindow -Wait -PassThru
+    $p.ExitCode
+}
+
+if (-not [IO.File]::Exists((Join-Path $vise 'Install-VISE.cmd'))) { Stop-Install 'The vise folder is missing. Unzip the whole download, then run this again.' }
+if (-not $Folder -and $NoPrompt) { Stop-Install 'The folder of your emulator is needed: -Folder "<folder>"' }
+$Folder = Find-Emulator $Folder $(if ($Uninstall) { 'uninstall' } else { 'install' })
+if (-not $Folder) { Stop-Install 'No emulator folder was picked, so nothing was changed.' }
+if (-not (Test-Emulator $Folder)) { Stop-Install "There is no emulator .exe in $Folder" }
+Write-Host "Emulator: $Folder"
+$base = $Folder.TrimEnd('\') + '\'
+$running = @(Get-Process | Where-Object { try { $_.Path -and $_.Path.StartsWith($base, 'OrdinalIgnoreCase') } catch { $false } })
+if ($running) { Stop-Install "Close the game first, then run this again. Still open: $(($running.ProcessName | Select-Object -Unique) -join ', ')" }
+
+$at = Find-Vise $Folder
+if ($Uninstall) {
+    $record = if ($at) { Join-Path $at 'plugins\VYNE\installed.json' }
+    if (-not $record -or -not [IO.File]::Exists($record)) { Stop-Install 'VYNE was not installed here by this installer.' }
+    $list = Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($x in @($list.files)) {
+        $p = Join-Path $at $x.file
+        if ((Get-Hash $p) -eq $x.sha256) { Remove-Item -LiteralPath $p -Force; Write-Host "Removed $p" }
+        elseif ([IO.File]::Exists($p)) { Write-Host "Kept, it was changed: $p" }
+    }
+    Remove-Item -LiteralPath $record -Force
+    $own = Join-Path $at 'plugins\VYNE'
+    foreach ($d in @(Get-ChildItem -LiteralPath $own -Directory | ForEach-Object FullName) + $own) { if (-not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d } }
+    if ($list.vise -and $ask -and (Read-Host 'This installer also put VISE there. Remove VISE too? (y/N)') -match '^\s*y') { [void](Invoke-Vise 'uninstall' $at) }
+    Write-Host ''
+    Write-Host 'VYNE is removed. Your settings stay in plugins\VYNE.' -ForegroundColor Green
+    exit 0
+}
+
+foreach ($f in (Join-Path $from 'VYNE.asi'), (Join-Path $from 'VYNE\shvi_core.dll'), (Join-Path $from 'VYNE\VYNE-menu.asi')) {
+    if (-not [IO.File]::Exists($f)) { Stop-Install "A file is missing: $f`nUnzip the whole download, then run INSTALL-VYNE.cmd again." }
+}
+$added = $false
+if ($at) { Write-Host "VISE is already there ($at), so it stays as it is." }
+else {
+    Write-Host 'Installing VISE...'
+    $code = Invoke-Vise 'install' $Folder
+    $at = Find-Vise $Folder
+    if ($code -or -not $at) { Stop-Install "VISE could not be installed (code $code), see above. VYNE was not installed." }
+    $added = $true
+}
+$record = Join-Path $at 'plugins\VYNE\installed.json'
+$mine = @{}
+if ([IO.File]::Exists($record)) {
+    $list = Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json
+    $added = $added -or $list.vise
+    foreach ($x in @($list.files)) { $mine[$x.file] = $x.sha256 }
+}
+$back = Join-Path $at "VYNE-backup\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+$done = New-Object Collections.Generic.List[object]
+Write-Host ''
+Write-Host 'Installing VYNE...'
+try {
+    foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File) {
+        $name = 'plugins\' + $f.FullName.Substring($from.Length + 1)
+        $to = Join-Path $at $name
+        $new = Get-Hash $f.FullName
+        $have = Get-Hash $to
+        if ($have -ne $new) {
+            if ($have -and $have -ne $mine[$name]) {
+                $b = Join-Path $back $name
+                New-Item -ItemType Directory -Force -Path (Split-Path $b) | Out-Null
+                Copy-Item -LiteralPath $to -Destination $b -Force
+                Write-Host "  your old one is kept in $b"
+            }
+            New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+            Copy-Item -LiteralPath $f.FullName -Destination $to -Force
+            if ((Get-Hash $to) -ne $new) { throw "$to was not copied correctly." }
+        }
+        $done.Add([ordered]@{ file = $name; sha256 = $new })
+        Write-Host "  $to"
+    }
+    [IO.File]::WriteAllText($record, ([ordered]@{ vise = [bool]$added; files = $done.ToArray() } | ConvertTo-Json -Depth 4))
+} catch { Stop-Install "VYNE was not fully installed: $($_.Exception.Message)`nClose the game and run this again." }
+if ([IO.File]::Exists((Join-Path $at 'plugins\Kerosene.asi'))) { Write-Host 'Kerosene is there too, and it also opens with F4.' -ForegroundColor Yellow }
+$hooks = @('mods\ViceHook.dll', 'bin\ViceHook.dll' | ForEach-Object { Join-Path $at $_ } | Where-Object { [IO.File]::Exists($_) })
+if ($hooks) { Write-Host "Another ViceHook is in $($hooks -join ', '). Move it out if the game crashes: VISE has its own." -ForegroundColor Yellow }
+Write-Host ''
+Write-Host 'Done. Start the game the way you always do and press F4 to open VYNE.' -ForegroundColor Green
+Write-Host "If the menu does not open, look at start.log and shvi.log in $(Join-Path $at 'plugins\VYNE')"
+exit 0

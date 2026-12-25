@@ -1,0 +1,22 @@
+LIBRARY dxgi
+EXPORTS
+    ApplyCompatResolutionQuirking=shvi_stub_00 @1
+    CompatString=shvi_stub_01 @2
+    CompatValue=shvi_stub_02 @3
+    CreateDXGIFactory=shvi_stub_03 @10
+    CreateDXGIFactory1=shvi_stub_04 @11
+    CreateDXGIFactory2=shvi_stub_05 @12
+    DXGID3D10CreateDevice=shvi_stub_06 @13
+    DXGID3D10CreateLayeredDevice=shvi_stub_07 @14
+    DXGID3D10GetLayeredDeviceSize=shvi_stub_08 @15
+    DXGID3D10RegisterLayers=shvi_stub_09 @16
+    DXGIDeclareAdapterRemovalSupport=shvi_stub_10 @17
+    DXGIDisableVBlankVirtualization=shvi_stub_11 @18
+    DXGIDumpJournal=shvi_stub_12 @4
+    DXGIGetDebugInterface1=shvi_stub_13 @19
+    DXGIReportAdapterConfiguration=shvi_stub_14 @20
+    PIXBeginCapture=shvi_stub_15 @5
+    PIXEndCapture=shvi_stub_16 @6
+    PIXGetCaptureState=shvi_stub_17 @7
+    SetAppCompatStringPointer=shvi_stub_18 @8
+    UpdateHMDEmulationStatus=shvi_stub_19 @9

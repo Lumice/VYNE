@@ -1,0 +1,8 @@
+build/
+dist/
+node_modules/
+__pycache__/
+platforms/ps5/work/
+platforms/ps5/build/
+platforms/ps5/payload/build/
+*.elf

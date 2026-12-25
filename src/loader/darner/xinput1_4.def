@@ -1,0 +1,16 @@
+LIBRARY xinput1_4
+EXPORTS
+    XInputEnable=shvi_stub_00 @5
+    XInputGetAudioDeviceIds=shvi_stub_01 @10
+    XInputGetBatteryInformation=shvi_stub_02 @7
+    XInputGetCapabilities=shvi_stub_03 @4
+    XInputGetKeystroke=shvi_stub_04 @8
+    XInputGetState=shvi_stub_05 @2
+    XInputSetState=shvi_stub_06 @3
+    shvi_ord100=shvi_stub_07 @100 NONAME
+    shvi_ord101=shvi_stub_08 @101 NONAME
+    shvi_ord102=shvi_stub_09 @102 NONAME
+    shvi_ord103=shvi_stub_10 @103 NONAME
+    shvi_ord104=shvi_stub_11 @104 NONAME
+    shvi_ord108=shvi_stub_12 @108 NONAME
+    shvi_ord109=shvi_stub_13 @109 NONAME
