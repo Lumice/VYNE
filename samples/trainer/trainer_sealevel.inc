@@ -56,6 +56,28 @@ void SeaLand(bool wet) {
     const bool ok = SeaWrite(seaQ1_, seaQ0_, seaG1_, seaG0_);
     Log("trainer: sea level: " + std::to_string(whole) + " of " + std::to_string(seaplan::kCells) + " map squares are sea now" + (ok ? "" : " (write refused)"));
 }
+float seaMap_[4] = {};
+bool seaLit_ = false;
+void SeaLight(bool on) {
+    if (!mny::Base()) return;
+    const unsigned long long at = reinterpret_cast<unsigned long long>(mny::Base()) + 0x0A91D74Cu;
+    float now[4] = {};
+    if (!vicat::QuietRead(now, at, 16)) return;
+    const float spot[4] = {seaMap_[0] * 1e-4f, seaMap_[1] * 1e-4f, 0.4326171875f, 0.5326704545f};
+    const bool ours = seaLit_ && !std::memcmp(now, spot, 16);
+    if (!on) {
+        if (ours) SeaPut(reinterpret_cast<void*>(at), seaMap_, 16), Log("trainer: sea level: the water light map is the game's own again");
+        seaLit_ = false;
+        return;
+    }
+    if (ours) return;
+    if (!(now[0] > 1e-5f && now[0] < 1e-3f && now[1] < -1e-6f && now[1] > -1e-3f && now[2] > 0.0f && now[2] < 1.0f && now[3] > 0.0f && now[3] < 1.0f)) return;
+    std::memcpy(seaMap_, now, 16);
+    const float want[4] = {now[0] * 1e-4f, now[1] * 1e-4f, spot[2], spot[3]};
+    if (!SeaPut(reinterpret_cast<void*>(at), want, 16)) return;
+    if (!seaLit_) Log("trainer: sea level: flooded land is lit like the sea now");
+    seaLit_ = true;
+}
 void SeaTick() {
     const std::uint64_t now = GetTickCount64();
     const float dt = std::min(0.1f, static_cast<float>(now - seaAt_) / 1000.0f);
@@ -69,4 +91,5 @@ void SeaTick() {
     SeaHeight(seaNow_);
     const bool wet = seaNow_ > 0.05f && land && land->on;
     if (wet != seaWet_ || now - seaLook_ > 1000) seaLook_ = now, SeaLand(wet);
+    SeaLight(seaWet_);
 }
