@@ -14,4 +14,4 @@
 
 ---
 
-[← Misc](misc.md) · [All pages](README.md) · [Quick bar only features →](quick-bar-features.md)
+[← Misc](misc.md) · [All pages](README.md)

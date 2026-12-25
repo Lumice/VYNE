@@ -17,7 +17,6 @@ Every feature in VYNE 1.0.1, one page for each category in the menu. For install
 | [World](world.md) | Traffic, people, chaos and particles |
 | [Misc](misc.md) | Powers, overlay, ESP and screen effects |
 | [Settings](settings.md) | Hotkeys, saving and turning everything off |
-| [Quick bar only features](quick-bar-features.md) | Zombies, bodyguards, free camera and more, found by typing in F5 |
 
 **Good to know**
 
