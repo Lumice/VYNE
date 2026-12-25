@@ -13,6 +13,8 @@ Some features with descriptions:
 - **Clean VYNE Interface** — Multiple different appearances to choose from and an easy accessible Quick Menu that you can execute commands quickly
 - **Hidden Interiors & Map Add-Ons** — Load hidden places within the menu its self.
 
+**[Every feature and quick command](FEATURES.md)**
+
 ## Tested on
 
 - Larp
