@@ -1,7 +1,7 @@
 name = "VYNE"
 version = "1.0.2-pengvin.1"
 author = "Anh (PengVIn port)"
-description = "Story mode trainer for the title: player, weapons, vehicles, spawner, teleports, hidden maps, story tools, time and weather. F4 opens the menu."
+description = "Story mode trainer. F4 opens the menu."
 library = "libvyne.so"
 abi = "1.6"
 enabled = false
