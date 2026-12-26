@@ -442,6 +442,7 @@ void TestExperimentalVehicleUsesScriptAndPinOnly() {
 
 void TestStatusLine() {
     Fixture fx;
+    fx.t.settings.showCoords = true;
     g_results[H("GET_ENTITY_COORDS")] = {PackXY(1.5f, 2.5f), F(3.5f)};
     g_results[H("GET_ENTITY_SPEED")] = {F(10.0f)};
     fx.Frame();

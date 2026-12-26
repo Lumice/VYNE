@@ -100,7 +100,7 @@ static const BeastMove& BeastFor(const std::string& n, bool swim) {
     return k[std::size(k) - 1];
 }
 struct BeastGrip;
-struct Beast { int want = -1; bool held = false, back = false; float side = 0; std::uint64_t gripLook = 0; Ref chkWho{}; std::uint64_t chkAt = 0; int chkHp = 0, chkWant = 0; const BeastGrip* grip = nullptr; std::uint64_t gripFrom = 0, gripEnd = 0, gripBite = 0, gripLimp = 0; bool gripClip = false; int gripHead = -1; Ref who{}, at{}; unsigned dict = 0, clip = 0; std::uint64_t look = 0, stop = 0; bool menu = false; std::uint64_t own = 0, ownEnd = 0; int hp = 0, dry = 0; std::uint64_t hit = 0, rest = 0, go = 0, end = 0, wait = 0; unsigned turn = 0; bool said = false; };
+struct Beast { int want = -1; bool back = false; Ref chkWho{}; std::uint64_t chkAt = 0; int chkHp = 0, chkWant = 0; const BeastGrip* grip = nullptr; std::uint64_t gripFrom = 0, gripEnd = 0, gripBite = 0, gripLimp = 0; bool gripClip = false; int gripHead = -1; Ref who{}, at{}; unsigned dict = 0, clip = 0; std::uint64_t look = 0, stop = 0; bool menu = false; std::uint64_t own = 0, ownEnd = 0; int hp = 0, dry = 0; std::uint64_t hit = 0, rest = 0, go = 0, end = 0, wait = 0; unsigned turn = 0; bool said = false; };
 Beast beastMe_;
 std::vector<Beast> beasts_;
 std::unordered_map<ModelKey, std::string> beastName_;
@@ -312,14 +312,6 @@ static std::string BeastPair(const BeastGrip& g, bool back, bool human) {
     if (const std::size_t p = c.find("_animal"); human && p != std::string::npos) c.replace(p, 7, "_human");
     return c;
 }
-void BeastLetGo(Beast& b) {
-    if (!b.held) return;
-    b.held = false;
-    if (Valid(b.at) && A::DOES_ENTITY_EXIST(b.at)) {
-        A::DETACH_ENTITY(b.at, true, true);
-        if (!A::IS_ENTITY_DEAD(b.at)) mny::Ragdoll(mny::Ptr(b.at), 1500, 3000);
-    }
-}
 bool BeastGrabStart(Beast& b, const std::string& name, int left, int most, std::uint64_t now, bool asked = false) {
     if (b.grip || Same(b.at, ctx_.ped) || !A::IS_PED_HUMAN(b.at) || A::IS_PED_A_PLAYER(b.at) || A::IS_PED_IN_ANY_VEHICLE(b.at, false, false, false)) return false;
     if (A::IS_ENTITY_A_MISSION_ENTITY(b.at) && !TkIsMade(b.at)) return false;
@@ -327,12 +319,8 @@ bool BeastGrabStart(Beast& b, const std::string& name, int left, int most, std::
     if (!g || (!asked && !g->sure && left > most * 6 / 10)) return false;
     b.grip = g, b.gripFrom = now, b.gripEnd = now + static_cast<std::uint64_t>(g->ms), b.gripBite = now + 700, b.gripLimp = 0, b.gripClip = false, b.gripHead = -1;
     b.stop = 0, b.look = 0, b.hit = 0, b.rest = b.gripEnd + 300;
-    const Vec3 fa = A::GET_ENTITY_FORWARD_VECTOR(b.who), fb = A::GET_ENTITY_FORWARD_VECTOR(b.at), pa = A::GET_ENTITY_COORDS(b.who, false), pb = A::GET_ENTITY_COORDS(b.at, false);
-    b.back = fa.x * fb.x + fa.y * fb.y > 0.25f, b.held = false, b.gripLook = 0;
-    float ga[4] = {}, gb[4] = {}, n[4] = {};
-    const bool a = A::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(V(pa.x, pa.y, pa.z + 0.5f), reinterpret_cast<std::uint64_t>(ga), reinterpret_cast<std::uint64_t>(n)),
-               c = A::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(V(pb.x, pb.y, pb.z + 0.5f), reinterpret_cast<std::uint64_t>(gb), reinterpret_cast<std::uint64_t>(n));
-    b.side = A::IS_ENTITY_IN_WATER(b.who) ? 0.0f : a && c && !A::IS_PED_RAGDOLL(b.at) ? std::clamp((pb.z - gb[0]) - (pa.z - ga[0]), -0.5f, 1.2f) : 0.3f;
+    const Vec3 fa = A::GET_ENTITY_FORWARD_VECTOR(b.who), fb = A::GET_ENTITY_FORWARD_VECTOR(b.at);
+    b.back = fa.x * fb.x + fa.y * fb.y > 0.25f;
     if (beastLines_ < 80) ++beastLines_, Log("trainer: animal attack: " + name + " has a person in its mouth");
     return true;
 }
@@ -341,7 +329,6 @@ bool BeastGrabTick(Beast& b, std::uint64_t now) {
     const bool there = Valid(b.at) && A::DOES_ENTITY_EXIST(b.at), able = BeastAble(b.who);
     if (!there || !able || now >= b.gripEnd) {
         b.grip = nullptr, b.rest = now + 400;
-        BeastLetGo(b);
         if (there) {
             A::SET_ENTITY_VELOCITY(b.at, V(0, 0, 0));
             if (able && !A::IS_ENTITY_DEAD(b.at)) BeastHurt(b, b.at, std::max(1, static_cast<int>(A::GET_ENTITY_MAX_HEALTH(b.at, false))) * 2);
@@ -354,40 +341,13 @@ bool BeastGrabTick(Beast& b, std::uint64_t now) {
         const unsigned dict = vicat::Joaat(b.grip->dict);
         if (mny::ClipDictReady(dict)) {
             b.gripClip = true;
-            const std::string mine = BeastPair(*b.grip, b.back, false), theirs = BeastPair(*b.grip, b.back, true);
-            if (!A::IS_ENTITY_DEAD(b.at)) {
-                A::CLEAR_PED_TASKS(b.at, false, false);
-                A::ATTACH_ENTITY_TO_ENTITY(b.at, b.who, 0, V(0, b.grip->ahead, b.side), V(0, 0, b.back ? 0.0f : 3.1415927f), false, false, false, false, 2);
-                BeastClip(b.at, dict, vicat::Joaat(theirs.c_str()), beastWay_);
-                b.held = true, b.gripLook = now + 350;
-            }
+            const std::string mine = BeastPair(*b.grip, b.back, false);
             BeastClip(b.who, dict, vicat::Joaat(mine.c_str()), beastWay_);
             const bool longer = std::strstr(b.grip->dict, "@deep@") || std::strstr(b.grip->dict, "takedown");
             b.gripEnd = now + static_cast<std::uint64_t>(b.grip->ms) + (b.back ? longer ? 450u : 150u : 0u), b.rest = b.gripEnd + 300;
         } else if (now > b.gripFrom + 1500) b.gripClip = true, b.gripEnd = std::min<std::uint64_t>(b.gripEnd, now + 2000), Log(std::string("trainer: animal attack: grab clip did not load: ") + b.grip->dict);
     }
     const bool dead = A::IS_ENTITY_DEAD(b.at);
-    if (b.held && dead) BeastLetGo(b);
-    if (b.held && b.gripLook && now >= b.gripLook) {
-        b.gripLook = 0;
-        const auto d = static_cast<std::int32_t>(vicat::Joaat(b.grip->dict)), c = static_cast<std::int32_t>(vicat::Joaat(BeastPair(*b.grip, b.back, true).c_str()));
-        const bool on = (RawNative("IS_ENTITY_ATTACHED_TO_ENTITY", {b.at.lo, b.at.hi, b.who.lo, b.who.hi})[0] & 0xFF) != 0;
-        const bool plays = A::IS_ENTITY_PLAYING_ANIM(b.at, d, c, 1) || A::GET_ENTITY_ANIM_CURRENT_TIME(b.at, d, c) > 0.001f;
-        const Vec3 me2 = A::GET_ENTITY_COORDS(b.who, false), p2 = A::GET_ENTITY_COORDS(b.at, false);
-        char t[200];
-        std::snprintf(t, sizeof(t), "trainer: animal attack: the person: %s pair, %.1f m ahead, %.2f m up, held %d, clip %s", b.back ? "back" : "front", std::sqrt((p2.x - me2.x) * (p2.x - me2.x) + (p2.y - me2.y) * (p2.y - me2.y)), p2.z - me2.z, on ? 1 : 0, plays ? "running" : "NOT running, limp instead");
-        if (beastLines_ < 120) ++beastLines_, Log(t);
-        if (!on || !plays) BeastLetGo(b);
-    }
-    if (b.held) {
-        if (now >= b.gripBite) {
-            b.gripBite = now + 900;
-            const int hp = static_cast<int>(A::GET_ENTITY_HEALTH(b.at)), most = std::max(1, static_cast<int>(A::GET_ENTITY_MAX_HEALTH(b.at, false)));
-            A::SET_ENTITY_HEALTH(b.at, std::max(std::min(hp, most / 10 + 1), hp - most * 12 / 100), Ref{}, false, false);
-            if (exists_("APPLY_PED_DAMAGE_PACK")) A::APPLY_PED_DAMAGE_PACK(b.at, 0x69B19F4Fu, 0.0f, 1.0f);
-        }
-        return true;
-    }
     if (!dead && now >= b.gripLimp) b.gripLimp = now + 1500, mny::Ragdoll(mny::Ptr(b.at), 2500, 4000);
     const Vec3 me = A::GET_ENTITY_COORDS(b.who, false), p = A::GET_ENTITY_COORDS(b.at, false);
     const float h = A::GET_ENTITY_HEADING(b.who), fx = -std::sin(h), fy = std::cos(h);
@@ -443,7 +403,6 @@ void BeastSend(const Ref& who, const Ref& at) {
     beasts_.push_back(b);
 }
 void BeastCalm() {
-    for (Beast& b : beasts_) BeastLetGo(b);
     for (const Beast& b : beasts_) if (Valid(b.who) && A::DOES_ENTITY_EXIST(b.who)) A::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(b.who, false);
     beasts_.clear();
 }
@@ -480,7 +439,6 @@ void BeastTick() {
         if (n && BeastGrabTick(b, now)) { ++i; continue; }
         const bool there = n && Valid(b.at) && A::DOES_ENTITY_EXIST(b.at) && !A::IS_ENTITY_DEAD(b.at) && now < b.end;
         if (!there) {
-            BeastLetGo(b);
             if (n) A::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(b.who, false), A::CLEAR_PED_TASKS(b.who, false, false);
             beasts_.erase(beasts_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
@@ -518,9 +476,8 @@ void BeastTick() {
     }
     const Feature* f = Find("player.beast");
     const std::string* n = f && f->on && Valid(ctx_.ped) && !ctx_.inVehicle && !A::IS_ENTITY_DEAD(ctx_.ped) ? BeastName(ctx_.ped) : nullptr;
-    if (!n) { BeastLetGo(beastMe_); beastMe_ = Beast{}, beastDown_ = true; return; }
+    if (!n) { beastMe_ = Beast{}, beastDown_ = true; return; }
     if (!Same(beastMe_.who, ctx_.ped)) {
-        BeastLetGo(beastMe_);
         beastMe_ = Beast{}, beastMe_.who = ctx_.ped, beastMe_.menu = true, beastMe_.want = 0;
         flash_ = BeastHint(*n), flashUntil_ = now + 9000;
         Log("trainer: animal: " + *n + ": " + flash_);

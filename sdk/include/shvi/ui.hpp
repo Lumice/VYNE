@@ -89,6 +89,7 @@ struct Style {
     Color bannerA{22, 22, 26, 255}, bannerB{14, 14, 17, 255}, titleBar{0, 0, 0, 70};
     Color selValue{0, 0, 0, 0};
     std::string footerExtra;
+    std::string tip;
     std::string clock;
 };
 
@@ -221,11 +222,19 @@ inline std::string FitText(const std::string& s, float maxW, float scale, int fa
 
 enum class Action { None, Open, Up, Down, Left, Right, Select, Back, TabPrev, TabNext };
 
+inline const char* StarWord(int kind) { return kind == 1 ? "Standout" : "Unique"; }
 inline float StarWidth(float h, const Style& st) { return h * 0.80f / st.aspect; }
-inline float StarMark(DrawList& out, float x, float y, float h, const Style& st) {
+inline float BadgeWidth(int kind, float h, float scale, const Style& st) { return StarWidth(h, st) + 0.002f + TextWidth(StarWord(kind), scale, st.boldFont, st); }
+inline float BadgeMark(DrawList& out, int kind, float x, float y, float h, float scale, const Style& st) {
+    const Color gold{255, 196, 46, 255};
     const float w = StarWidth(h, st);
-    shape::Star(out, x + w * 0.5f, y + h * 0.53f, h * 0.40f, Color{255, 196, 46, 255}, st.aspect);
-    return w;
+    shape::Star(out, x + w * 0.5f, y + h * 0.53f, h * 0.40f, gold, st.aspect);
+    DrawCmd d;
+    d.kind = DrawCmd::Text;
+    d.text = StarWord(kind);
+    d.x = x + w + 0.002f, d.y = y + (h - scale * st.textHeight) * 0.5f, d.scale = scale, d.font = st.boldFont, d.color = gold, d.align = Align::Left;
+    out.push_back(std::move(d));
+    return BadgeWidth(kind, h, scale, st);
 }
 
 class Page;
@@ -256,6 +265,9 @@ struct Item {
     Color tagColor{90, 90, 100, 230};
     std::string hint;
     bool dim = false;
+    bool enterOnly = false;
+    bool amount = false;
+    const std::string* live = nullptr;
     bool Selectable() const { return kind != Section; }
 };
 
@@ -266,6 +278,15 @@ public:
     const std::vector<Item>& Items() const { return items_; }
     void Clear() { items_.clear(); }
 
+    void Put(const std::string& label, std::size_t at) {
+        for (std::size_t i = 0; i < items_.size(); ++i)
+            if (items_[i].label == label && at < items_.size()) {
+                Item it = std::move(items_[i]);
+                items_.erase(items_.begin() + static_cast<std::ptrdiff_t>(i));
+                items_.insert(items_.begin() + static_cast<std::ptrdiff_t>(at), std::move(it));
+                return;
+            }
+    }
     Page& Section(std::string title) {
         Item i;
         i.kind = Item::Section;
@@ -293,6 +314,9 @@ public:
         if (!items_.empty()) items_.back().hint = std::move(text);
         return *this;
     }
+    Page& Amount() { if (!items_.empty()) items_.back().amount = true; return *this; }
+    Page& Live(const std::string* text) { if (!items_.empty()) items_.back().live = text; return *this; }
+    Page& EnterOnly() { if (!items_.empty()) items_.back().enterOnly = true; return *this; }
     Page& Dim(bool d = true) {
         if (!items_.empty()) items_.back().dim = d;
         return *this;
@@ -379,6 +403,7 @@ inline std::string ValueText(const Item& i, bool selected = false) {
     switch (i.kind) {
     case Item::Toggle: return i.flag && *i.flag ? "ON" : "OFF";
     case Item::Int:
+        if (i.amount) return "";
         std::snprintf(buf, sizeof(buf), "%d", i.ival ? *i.ival : 0);
         v = buf;
         break;
@@ -611,7 +636,8 @@ public:
         const float listTop = Y + bannerH + hx + barH + crumbH;
         const float listH = static_cast<float>(shown) * rowH;
         const float descLine = st.descScale * st.textHeight;
-        const float descH = st.descriptions ? descLine * 2.0f + 0.016f : 0.0f;
+        const float tipH = st.descriptions && !st.tip.empty() ? descLine * 2.0f + 0.010f : 0.0f;
+        const float descH = st.descriptions ? descLine * 2.0f + 0.016f + tipH : 0.0f;
         const float hintLine = st.hintScale * st.textHeight;
         const float footH = hintLine * 2.0f + 0.016f;
         const float H = bannerH + hx + barH + crumbH + listH + 0.006f + descH + footH;
@@ -674,7 +700,7 @@ public:
             Color tc = sel ? st.textSelected : (it.dim ? st.textDim : st.text);
             float right = rowX + rowW - pad * 0.9f;
             const bool star = it.StarNow() != 0, starValue = star && it.kind == Item::Choice && it.names;
-            const float starH = hh * 0.60f, starW = star ? StarWidth(starH, st) + pad * 0.4f : 0.0f;
+            const float starH = hh * 0.60f, starScale = st.itemScale * 0.82f, starW = star ? BadgeWidth(it.StarNow(), starH, starScale, st) + pad * 0.6f : 0.0f;
             if (it.kind == Item::Toggle) {
                 const float th = hh * 0.50f, swW = th * 1.85f / A, sx = right - swW, sy = hy + (hh - th) * 0.5f;
                 const bool on = it.flag && *it.flag;
@@ -688,7 +714,7 @@ public:
                 std::string v = it.kind == Item::Submenu ? std::string(">") : ValueText(it, sel);
                 const float labelNeed = TextWidth(it.label, st.itemScale, st.boldFont, st) + pad * 2.6f;
                 const float valueMax = std::max(rowW * 0.42f, (right - rowX) - labelNeed) - (starValue ? starW : 0.0f);
-                if (unapplied_ && (unapplied_ == static_cast<const void*>(it.ival) || unapplied_ == static_cast<const void*>(it.fval))) {
+                if (unapplied_ && !it.amount && (unapplied_ == static_cast<const void*>(it.ival) || unapplied_ == static_cast<const void*>(it.fval))) {
                     for (const char* hint : {"ENTER to apply  ", "ENTER  "}) {
                         const std::string with = hint + v;
                         if (TextWidth(with, st.itemScale, st.font, st) <= valueMax) { v = with; break; }
@@ -703,11 +729,11 @@ public:
                         const std::string tail = v.size() > 3 && v.compare(v.size() - 3, 3, "  >") == 0 ? "  >" : "";
                         const float edge = right - TextWidth(tail, st.itemScale, st.font, st);
                         if (!tail.empty()) text(tail, right, mid(hy, hh, st.itemScale), st.itemScale, st.font, vc, Align::Right);
-                        StarMark(out, edge - StarWidth(starH, st), hy + (hh - starH) * 0.5f, starH, st);
+                        BadgeMark(out, it.StarNow(), edge - starW + pad * 0.6f, hy + (hh - starH) * 0.5f, starH, starScale, st);
                         text(v.substr(0, v.size() - tail.size()), edge - starW, mid(hy, hh, st.itemScale), st.itemScale, st.font, vc, Align::Right);
                         right -= starW;
                     } else text(v, right, mid(hy, hh, st.itemScale), st.itemScale, it.kind == Item::Submenu ? st.boldFont : st.font, vc, Align::Right);
-                    const bool slider = (it.kind == Item::Int && it.ival && it.imax > it.imin) || (it.kind == Item::Float && it.fval && it.fmax > it.fmin);
+                    const bool slider = !it.amount && ((it.kind == Item::Int && it.ival && it.imax > it.imin) || (it.kind == Item::Float && it.fval && it.fmax > it.fmin));
                     right -= (slider ? std::max(vw, TextWidth("<  0000  >", st.itemScale, st.font, st)) : vw) + pad * 0.8f;
                     const float barW = rowW * 0.24f;
                     if (slider && !(unapplied_ && (unapplied_ == static_cast<const void*>(it.ival) || unapplied_ == static_cast<const void*>(it.fval))) && right - rowX - barW > labelNeed) {
@@ -721,17 +747,18 @@ public:
                 }
             }
 
-            if (!it.tag.empty()) {
-                const float tgw = TextWidth(it.tag, st.tagScale, st.boldFont, st) + 0.010f, tgh = hh * 0.46f;
+            const std::string& tag = it.live && !it.live->empty() ? *it.live : it.tag;
+            if (!tag.empty()) {
+                const float tgw = TextWidth(tag, st.tagScale, st.boldFont, st) + 0.010f, tgh = hh * 0.46f;
                 const float bx = right - tgw, by = hy + (hh - tgh) * 0.5f;
-                shape::Round(out, bx, by, tgw, tgh, 0.002f, it.tagColor, it.tagColor, A, 3, 1);
-                text(it.tag, bx + tgw * 0.5f, mid(by, tgh, st.tagScale), st.tagScale, st.boldFont, st.textSelected, Align::Center);
+                shape::Round(out, bx, by, tgw, tgh, 0.002f, it.live ? Color{255, 255, 255, 34} : it.tagColor, it.live ? Color{255, 255, 255, 34} : it.tagColor, A, 3, 1);
+                text(tag, bx + tgw * 0.5f, mid(by, tgh, st.tagScale), st.tagScale, st.boldFont, st.textSelected, Align::Center);
                 right = bx - pad * 0.7f;
             }
             const float labelX = rowX + pad * (sel ? 1.3f : 0.9f);
             const std::string shown = FitText(it.label, right - labelX - (starValue ? 0.0f : starW), st.itemScale, st.boldFont, st);
             text(shown, labelX, mid(hy, hh, st.itemScale), st.itemScale, st.boldFont, tc, Align::Left);
-            if (star && !starValue) StarMark(out, labelX + TextWidth(shown, st.itemScale, st.boldFont, st) + pad * 0.4f, hy + (hh - starH) * 0.5f, starH, st);
+            if (star && !starValue) BadgeMark(out, it.StarNow(), labelX + TextWidth(shown, st.itemScale, st.boldFont, st) + pad * 0.6f, hy + (hh - starH) * 0.5f, starH, starScale, st);
         }
         if (scroll) {
             const float sx = X + W - pad * 0.6f - scrollW, trackH = listH - 0.004f, sy = listTop + 0.002f;
@@ -748,9 +775,21 @@ public:
             const int c = Cursor();
             if (c >= 0 && c < n) {
                 const Item& it = items[static_cast<std::size_t>(c)];
-                const auto lines = wrap(it.hint, W - pad * 3.0f, st.descScale, st.font, 2);
+                const auto lines = wrap(it.amount && it.ival ? "Enter gives you " + std::to_string(*it.ival) + ". Left / Right: more or less. " + it.hint : it.hint, W - pad * 3.0f, st.descScale, st.font, 2);
                 for (std::size_t l = 0; l < lines.size(); ++l)
                     text(lines[l], X + pad * 1.5f, fy + 0.008f + static_cast<float>(l) * descLine, st.descScale, st.font, st.descSelected, Align::Left);
+            }
+            if (tipH > 0.0f) {
+                const float ty0 = fy + descH - tipH, x0 = X + pad * 1.5f;
+                const std::string word = "Tip:  ";
+                const auto lines = wrap(word + st.tip, W - pad * 3.0f, st.descScale, st.font, 2);
+                shape::Rect(out, x0, ty0, W - pad * 3.0f, 0.0008f, st.divider);
+                for (std::size_t l = 0; l < lines.size(); ++l) {
+                    const bool first = l == 0 && lines[l].size() > word.size();
+                    if (first) text("Tip:", x0, ty0 + 0.005f, st.descScale, st.boldFont, st.accent, Align::Left);
+                    text(first ? lines[l].substr(word.size()) : lines[l], first ? x0 + TextWidth("Tip:", st.descScale, st.boldFont, st) + pad * 0.5f : x0, ty0 + 0.005f + static_cast<float>(l) * descLine,
+                         st.descScale, st.font, st.hint, Align::Left);
+                }
             }
             fy += descH;
         }
@@ -804,13 +843,16 @@ private:
         if (it.onSelect) it.onSelect();
     }
     void Adjust(const Item& it, int dir) {
-        const bool live = !stack_.empty() && stack_.back().page && stack_.back().page->live;
+        const bool live = !stack_.empty() && stack_.back().page && stack_.back().page->live && !it.enterOnly;
         if (live) unapplied_ = nullptr;
         else if (it.kind == Item::Int || it.kind == Item::Choice) unapplied_ = it.ival;
         else if (it.kind == Item::Float) unapplied_ = it.fval;
         switch (it.kind) {
         case Item::Int:
-            if (it.ival) *it.ival = std::clamp(*it.ival + dir * it.istep, it.imin, it.imax);
+            if (it.ival && it.amount) {
+                const int v = *it.ival - (dir < 0 ? 1 : 0), step = v < 20 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : 500;
+                *it.ival = std::clamp(step == 1 ? *it.ival + dir : dir > 0 ? (*it.ival / step + 1) * step : (v / step) * step, it.imin, it.imax);
+            } else if (it.ival) *it.ival = std::clamp(*it.ival + dir * it.istep, it.imin, it.imax);
             break;
         case Item::Float:
             if (it.fval) *it.fval = std::clamp(*it.fval + static_cast<float>(dir) * it.fstep, it.fmin, it.fmax);

@@ -951,6 +951,29 @@ std::size_t SehLiveItems(std::uintptr_t poolGlobal, std::uintptr_t* out, std::si
         return 0;
     }
 }
+constexpr std::uintptr_t kMainLock = 0xAAD44E0, kMainLockRelease = 0x4D9DAB0, kMainLockTls = 0x1454;
+int SehLockDepth(std::uintptr_t base, std::uintptr_t tls) {
+    __try {
+        static const unsigned char kHead[] = {0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75, 0x2A};
+        if (std::memcmp(reinterpret_cast<const void*>(base + kMainLockRelease), kHead, sizeof(kHead)) != 0) return 0;
+        const std::uint32_t me = *reinterpret_cast<const std::uint32_t*>(tls + kMainLockTls);
+        if (me == 0xFFFFFFFFu) return 0;
+        const std::uint64_t word = *reinterpret_cast<const volatile std::uint64_t*>(base + kMainLock);
+        if (static_cast<std::uint32_t>(word >> 32) != me) return 0;
+        const int d = *reinterpret_cast<const volatile int*>(base + kMainLock + 0x10);
+        return d > 0 && d < 4096 ? d : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+bool SehLockRelease(std::uintptr_t base) {
+    __try {
+        reinterpret_cast<void (*)(std::uintptr_t)>(base + kMainLockRelease)(base + kMainLock);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 // `make`: give an entity that has no reference one; else only the one it has, or 0.
 bool SehMakeRef(EntityMakeRefFn fn, std::uintptr_t obj, std::uint64_t* out, bool make) {
     __try {
@@ -1014,6 +1037,17 @@ int SehReadPlayerPed(std::uintptr_t global) {
         return *reinterpret_cast<const std::uintptr_t*>(global) != 0 ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
+    }
+}
+bool SehMakePlayerRef(EntityMakeRefFn fn, std::uintptr_t global, std::uint64_t* out) {
+    __try {
+        void* const ped = *reinterpret_cast<void* const*>(global);
+        if (!ped) return true;
+        fn(ped, out, 2);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = out[1] = 0;
+        return false;
     }
 }
 void* SehResolve(EntityResolveFn fn, const std::uint64_t* ref) {
@@ -1164,6 +1198,12 @@ public:
         if (!pool || !entityMakeRef_ || !obj || SehHandleOf(pool, obj) != e.id) return false;
         return RefTo(obj, ref);
     }
+    int MainLockDepth() override { return g_heaps.imageBase ? SehLockDepth(g_heaps.imageBase, EngineTlsBlock()) : 0; }
+    int ReleaseMainLock(int depth) override {
+        int freed = 0;
+        while (freed < 64 && MainLockDepth() > depth && SehLockRelease(g_heaps.imageBase)) ++freed;
+        return freed;
+    }
     Readiness GameReady() override {
         if (versionString_ && !versionLogged_) {
             char v[65];
@@ -1174,6 +1214,17 @@ public:
         }
         if (!playerPed_) return Readiness::Unknown;
         int v = SehReadPlayerPed(playerPed_);
+        if (v > 0 && entityMakeRef_) {
+            std::uint64_t ref[2] = {};
+            const bool ok = SehMakePlayerRef(entityMakeRef_, playerPed_, ref);
+            if (!ok || !ref[0]) {
+                if (!ok && probeSaid_++ < 10) SHVI_LOG("gta6: the player can not be asked for yet, waiting");
+                settleFrom_ = 0;
+                return Readiness::NotReady;
+            }
+            if (!settleFrom_) settleFrom_ = NowUs();
+            if (NowUs() - settleFrom_ < 1000000ull) return Readiness::NotReady;
+        }
         return v < 0 ? Readiness::Unknown : v ? Readiness::Ready : Readiness::NotReady;
     }
     void* EntityPtr(const std::uint64_t* ref) override {
@@ -1463,6 +1514,8 @@ private:
     std::uintptr_t versionString_ = 0;
     std::uintptr_t instances_ = 0;
     bool versionLogged_ = false;
+    int probeSaid_ = 0;
+    std::uint64_t settleFrom_ = 0;
     EngineTable engine_;
 };
 

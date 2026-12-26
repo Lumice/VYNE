@@ -85,7 +85,7 @@ static int UiHooks() {
     static const unsigned char kSw2[] = {0x56, 0x57, 0x85, 0xC9, 0x0F, 0x84, 0xB6, 0, 0, 0, 0x48, 0x8B, 0x15};
     const auto put = [](std::uint32_t rva, const unsigned char* head, std::size_t n, void* fn, void** orig) {
         unsigned char* p = g_base + rva;
-        return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && MH_EnableHook(p) == MH_OK;
+        return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && vyhook::On(p) == MH_OK;
     };
     if (put(0x01A87A70u, kUi, sizeof(kUi), reinterpret_cast<void*>(&D_ui), reinterpret_cast<void**>(&o_ui))) got |= 1;
     if (put(0x035E4200u, kSw1, sizeof(kSw1), reinterpret_cast<void*>(&D_sw1), reinterpret_cast<void**>(&o_sw1))) got |= 2;

@@ -1,20 +1,20 @@
 # VYNE docs
 
-Every feature in VYNE 1.0.1, one page for each category in the menu. For installing and the keys see the [README](../README.md).
+Every feature in VYNE 1.0.2, one page for each category in the menu. For installing and the keys see the [README](../README.md).
 
 | Page | What is in it |
 |---|---|
-| [Quick commands](quick-commands.md) | All 86 commands you can type in the quick bar |
+| [Quick commands](quick-commands.md) | All 88 commands you can type in the quick bar |
 | [Favourites](favourites.md) | Your own page at the top of the menu |
-| [Player](player.md) | Health, wanted level, characters, avatar editor, animations and stats |
-| [Story](story.md) | Missions, chapters, encounters, story tools and collectibles |
-| [Weapons](weapons.md) | Ammo and damage, weapon spawner, gun editor and loadouts |
+| [Player](player.md) | Health, stats, avatar editor, characters, animations, items and wanted level |
 | [Vehicle](vehicle.md) | Driving, tuning, customizing, vehicle spawner and saved cars |
-| [Spawn](spawn.md) | Vehicles, people, animals, story characters and objects |
+| [Weapons](weapons.md) | Ammo and damage, weapon spawner, gun shop, gun editor and loadouts |
 | [Teleport](teleport.md) | Waypoint, places, interiors and hidden maps |
-| [Time](time.md) | Clock, and day and night speed |
-| [Weather](weather.md) | Weather, wind and sea level |
+| [Spawn](spawn.md) | Vehicles, people, animals, story characters and objects |
 | [World](world.md) | Traffic, people, chaos and particles |
+| [Weather](weather.md) | Weather, wind and sea level |
+| [Time](time.md) | Clock, and day and night speed |
+| [Story](story.md) | Missions, chapters, encounters, story tools and collectibles |
 | [Misc](misc.md) | Powers, overlay, ESP and screen effects |
 | [Settings](settings.md) | Hotkeys, saving and turning everything off |
 

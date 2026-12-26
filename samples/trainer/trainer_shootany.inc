@@ -236,7 +236,7 @@ static int Place() {
         unsigned char* p = g_b + h.rva;
         if (std::memcmp(p, h.head, h.n) != 0) { std::snprintf(b, sizeof(b), " %X(bytes %02X)", static_cast<unsigned>(h.rva), p[0]), g_failSA += b; continue; }
         const int c = MH_CreateHook(p, h.det, h.orig);
-        if (c == MH_OK && MH_EnableHook(p) == MH_OK) { ++got; continue; }
+        if (c == MH_OK && vyhook::On(p) == MH_OK) { ++got; continue; }
         std::snprintf(b, sizeof(b), " %X(hook %d)", static_cast<unsigned>(h.rva), c), g_failSA += b;
     }
     return got;
@@ -524,7 +524,7 @@ static int Place() {
     char b[16];
     for (const HookDef& h : defs) {
         unsigned char* p = g_b + h.rva;
-        if (std::memcmp(p, h.head, h.n) == 0 && MH_CreateHook(p, h.det, h.orig) == MH_OK && MH_EnableHook(p) == MH_OK) { ++got; continue; }
+        if (std::memcmp(p, h.head, h.n) == 0 && MH_CreateHook(p, h.det, h.orig) == MH_OK && vyhook::On(p) == MH_OK) { ++got; continue; }
         std::snprintf(b, sizeof(b), " %X", static_cast<unsigned>(h.rva)), failed += b;
     }
     return got;

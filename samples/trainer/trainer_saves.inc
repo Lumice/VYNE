@@ -699,18 +699,20 @@ static bool SvKeep(const Feature& f) {
     }
     return is({"player.maxhealth", "player.regen", "player.maxwanted", "player.alpha", "player.moverate", "player.vprun", "mny.scale", "mny.height", "mny.walk", "leo.flyspeed", "tp.flyspeed", "tp.flyrun", "tp.flylift",
                "veh.boostspeed", "veh.accel", "veh.brakes", "veh.power", "veh.toppower", "veh.maxspeed", "veh.steerbias", "mny.grip", "mny.vgravity", "mny.lights", "mny.neoncol",
-               "leo.rainbowspeed", "leo10.lift", "mny.dmgmult", "weapon.impact", "weapon.impactboom", "weapon.rapidspeed", "wep.head", "wep.enemy", "wep.rate", "wep.acc",
+               "leo.rainbowspeed", "leo10.lift", "mny.dmgmult", "weapon.impact", "weapon.ammosize", "weapon.rapidspeed", "wep.head", "wep.enemy", "wep.rate", "wep.acc",
                "leo11.power", "leo11.reach", "world.traffic", "world.peds", "world.vpslowmo", "time.scale", "time.dayspeed", "time.hour", "time.minute", "weather.type", "weather.rain", "weather.wind",
                "mny.weatherint", "mny.seastate", "sea.level", "sea.speed", "mny.gravity", "leo.waves", "leo9.esprange", "leo9.espmax", "leo9.espsnap", "radar.pulse", "esp.hlcolour", "esp.hlstyle", "radar.outlinewho", "leo9.cross",
                "leo9.crosscol", "misc.camshake", "misc.tcstrength", "leo8.tunit", "leo8.pedgodwho", "leo.freespeed", "leo.freefov", "spawn.distance", "tp.step"});
 }
 static double SvNum(const Feature& f) { return f.kind == Kind::Toggle ? f.on : f.kind == Kind::Float ? static_cast<double>(f.f) : static_cast<double>(f.i); }
 std::unordered_map<std::string, double> svStart_;
-void SvSetSave(const std::string& name) {
-    SvData d;
-    int on = 0;
+static constexpr const char* kSvAutoName = "Auto save";
+bool svAutoSave_ = false, svAutoHold_ = false;
+std::uint64_t svAutoNext_ = 0, svMarkUntil_ = 0;
+std::string svAutoLast_;
+void SvSetData(SvData& d, int& on, bool all) {
     for (const Feature& f : features_) {
-        if (!SvKeep(f)) continue;
+        if (!SvKeep(f) || (all && (f.id == "time.hour" || f.id == "time.minute"))) continue;
         SvVal v; v.id = f.id; v.num = SvNum(f);
         v.kind = f.kind == Kind::Toggle ? 't' : f.kind == Kind::Float ? 'f' : f.kind == Kind::Int ? 'i' : 'c';
         if (v.kind != 't') { auto it = svStart_.find(f.id); if (it != svStart_.end() && std::fabs(it->second - v.num) < 1e-4) continue; }
@@ -718,6 +720,76 @@ void SvSetSave(const std::string& name) {
         on += v.kind == 't' && f.on;
         d.vals.push_back(v);
     }
+}
+static std::string SvSetText(const SvData& d) {
+    std::string o;
+    char b[160];
+    for (const SvVal& v : d.vals) { std::snprintf(b, sizeof(b), "%c %s %.6g ", v.kind, v.id.c_str(), v.num); o += b; o += v.text + "\n"; }
+    return o;
+}
+void SvAutoTick(std::uint64_t now) {
+    if (svMarkUntil_ && now > svMarkUntil_ && svQueue_.empty()) svMarkUntil_ = 0, DeleteFileA((SvRoot() + "loading.txt").c_str());
+    if (!svAutoSave_ || !svAutoDone_ || !svQueue_.empty() || !offJobs_.empty() || now < svAutoNext_) return;
+    svAutoNext_ = now + 3000;
+    SvData d;
+    int on = 0;
+    SvSetData(d, on, true);
+    const std::string text = SvSetText(d);
+    if (svAutoHold_) { svAutoHold_ = false, svAutoLast_ = text; return; }
+    if (text == svAutoLast_) return;
+    const std::string file = SvFile(SV_SET, kSvAutoName);
+    if (!SvPut(file, "vyne 1\n" + text + "end\n")) { svAutoNext_ = now + 60000; SvSay("COULD NOT SAVE YOUR SETTINGS, IS THE FOLDER WRITE PROTECTED?"); return; }
+    svAutoLast_ = text;
+    if (!SvHas(SV_SET, kSvAutoName)) SvList(), ++listVersion;
+}
+void SvAutoStart(std::uint64_t now) {
+    const std::string mark = SvRoot() + "loading.txt", file = SvFile(SV_SET, kSvAutoName);
+    if (!SvHas(SV_SET, kSvAutoName)) return;
+    if (GetFileAttributesA(mark.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        DeleteFileA(mark.c_str());
+        CopyFileA(file.c_str(), SvFile(SV_SET, "Auto save (not loaded)").c_str(), FALSE);
+        svAutoHold_ = true;
+        SvList(), ++listVersion;
+        SvSay("THE GAME STOPPED WHILE LOADING YOUR SETTINGS LAST TIME, SO THEY ARE NOT LOADED NOW. THEY ARE IN SETTINGS > SAVE & LOAD", 12000);
+        return;
+    }
+    SvPut(mark, "1\n");
+    svMarkUntil_ = now + 20000, svAutoHold_ = true;
+    SvSetLoad(kSvAutoName);
+}
+void SvAutoSwitch() {
+    const std::string r = SvRoot();
+    if (r.empty() || !SvPut(r + "autosave.txt", svAutoSave_ ? "1\n" : "0\n")) { SvSay("COULD NOT WRITE THE FILE"); return; }
+    svAutoLast_.clear(), svAutoNext_ = 0;
+    SvSay(svAutoSave_ ? "YOUR SETTINGS NOW SAVE BY THEMSELVES AND COME BACK WHEN YOU START THE GAME" : "SETTINGS NO LONGER SAVE BY THEMSELVES");
+}
+void PrefSave() {
+    char b[160];
+    std::snprintf(b, sizeof(b), "notify %d\ncoords %d\nsun %d\nexperimental %d\ninterval %d\n", settings.notify, settings.showCoords, settings.showLighting, settings.allowExperimental, settings.reapplyMs);
+    const std::string r = SvRoot();
+    if (r.empty() || !SvPut(r + "menu.txt", b)) SvSay("COULD NOT WRITE THE FILE");
+}
+void PrefLoad() {
+    const std::string r = SvRoot();
+    char k[32] = {};
+    int v = 0;
+    if (FILE* f = r.empty() ? nullptr : std::fopen((r + "autosave.txt").c_str(), "rb")) { if (std::fscanf(f, "%d", &v) == 1) svAutoSave_ = v != 0; std::fclose(f); }
+    if (FILE* f = r.empty() ? nullptr : std::fopen((r + "menu.txt").c_str(), "rb")) {
+        while (std::fscanf(f, "%31s %d", k, &v) == 2) {
+            const std::string s = k;
+            if (s == "notify") settings.notify = std::clamp(v, 0, 2);
+            else if (s == "coords") settings.showCoords = v != 0;
+            else if (s == "sun") settings.showLighting = v != 0;
+            else if (s == "experimental") settings.allowExperimental = v != 0;
+            else if (s == "interval") settings.reapplyMs = std::clamp(v, 100, 5000);
+        }
+        std::fclose(f);
+    }
+}
+void SvSetSave(const std::string& name) {
+    SvData d;
+    int on = 0;
+    SvSetData(d, on, false);
     SvSay(SvWrite(SV_SET, name, d) ? "SAVED " + SvUp(name) + ": " + std::to_string(on) + " THINGS SWITCHED ON" : std::string("COULD NOT WRITE THE FILE"));
 }
 std::vector<SvVal> svQueue_;
@@ -768,6 +840,7 @@ void SavesTick() {
     if (!svListed_) { SvList(); ++listVersion; }
     if (!svAutoRead_) {
         svAutoRead_ = true;
+        PrefLoad();
         const std::string r = SvRoot();
         if (FILE* f = r.empty() ? nullptr : std::fopen((r + "autoload.txt").c_str(), "rb")) { char b[128] = {}; if (std::fgets(b, sizeof(b), f)) svAuto_ = SvClean(b); std::fclose(f); }
         ++listVersion;
@@ -775,9 +848,9 @@ void SavesTick() {
     if (!svAutoDone_) {
         const std::uint64_t now = GetTickCount64();
         if (!svAutoAt_) svAutoAt_ = now + 15000;
-        else if (now >= svAutoAt_) { svAutoDone_ = true; if (!svAuto_.empty() && SvHas(SV_SET, svAuto_)) SvSetLoad(svAuto_); }
+        else if (now >= svAutoAt_) { svAutoDone_ = true; if (svAutoSave_) SvAutoStart(now); else if (!svAuto_.empty() && SvHas(SV_SET, svAuto_)) SvSetLoad(svAuto_); }
     }
-    SvCarTick(); SvGunTick(); SvSetTick();
+    SvCarTick(); SvGunTick(); SvSetTick(); SvAutoTick(GetTickCount64());
 }
 int svAskKind_ = 0; std::string svAskOld_;
 std::string svSure_; std::uint64_t svSureUntil_ = 0;

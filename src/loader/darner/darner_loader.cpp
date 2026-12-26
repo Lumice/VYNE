@@ -257,6 +257,96 @@ bool FindVyne(wchar_t* core) {
 }
 #endif
 
+#ifdef SHVI_START_ASI
+const DWORD kEntryRva = 0x056A1EC8;
+const unsigned char kEntryHead[18] = {0x48, 0x83, 0xec, 0x28, 0xe8, 0x0b, 0x00, 0x00, 0x00, 0x48, 0x83, 0xc4, 0x28, 0xe9, 0x7a, 0xfe, 0xff, 0xff};
+unsigned char* g_program = nullptr;
+volatile LONG g_entered = 0;
+
+bool WriteCode(unsigned char* at, const void* what, std::size_t n) {
+    DWORD old = 0, back = 0;
+    if (!VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(at, what, n);
+    VirtualProtect(at, n, old, &back);
+    return FlushInstructionCache(GetCurrentProcess(), at, n) != 0;
+}
+
+void FindConvertedGamePaths(const wchar_t* core) {
+    wchar_t root[MAX_PATH * 2];
+    lstrcpyW(root, core);
+    int up = 3;
+    for (int i = lstrlenW(root); i > 0 && up; --i)
+        if (root[i - 1] == L'\\') root[i - 1] = 0, --up;
+    if (up) return;
+    SetEnvironmentVariableW(L"VICTORY_HOME", root);
+    _wputenv_s(L"VICTORY_HOME", root);
+    wchar_t at[MAX_PATH * 2];
+    lstrcpyW(at, root);
+    lstrcatW(at, L"\\larp-game-dir.txt");
+    char text[MAX_PATH * 3] = {};
+    FILE* f = nullptr;
+    if (!_wfopen_s(&f, at, L"rb") && f) {
+        std::fread(text, 1, sizeof(text) - 1, f);
+        std::fclose(f);
+    }
+    char* s = text;
+    if (std::memcmp(s, "\xEF\xBB\xBF", 3) == 0) s += 3;
+    s[std::strcspn(s, "\r\n")] = 0;
+    wchar_t dir[MAX_PATH] = {};
+    if (!*s || !MultiByteToWideChar(CP_UTF8, 0, s, -1, dir, MAX_PATH)) lstrcpynW(dir, root, MAX_PATH);
+    if (const int n = lstrlenW(dir); n && dir[n - 1] == L'\\') dir[n - 1] = 0;
+    lstrcpyW(g_game, dir);
+    lstrcatW(g_game, L"\\game_scarlett_master.exe");
+}
+
+int CallStart(int(__cdecl* fn)(const TitleInfo*), const TitleInfo* info, DWORD* code) {
+    __try { return fn(info); } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+
+void AtGameEntry() {
+    if (!WriteCode(g_program + kEntryRva, kEntryHead, sizeof(kEntryHead))) Log(LOADER_NAME ": the start of the game could not be put back");
+    if (InterlockedExchange(&g_entered, 1)) return;
+    wchar_t core[MAX_PATH * 2];
+    if (!FindVyne(core)) return;
+    FindConvertedGamePaths(core);
+    Log(LOADER_NAME ": converted game (LMB) at %p, game files %ls", g_program, g_game);
+    const HMODULE dll = LoadLibraryExW(core, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!dll) { Log(LOADER_NAME ": could not load shvi_core.dll (error %lu)", GetLastError()); return; }
+    const auto fn = reinterpret_cast<int(__cdecl*)(const TitleInfo*)>(GetProcAddress(dll, "victory_on_title_mapped"));
+    if (!fn) { Log(LOADER_NAME ": shvi_core.dll has no victory_on_title_mapped"); return; }
+    const TitleInfo info{sizeof(TitleInfo), 1, g_program, kTitleSize, g_game};
+    DWORD code = 0;
+    const int rc = CallStart(fn, &info, &code);
+    if (code) Log(LOADER_NAME ": the mod menu failed to start (%08lX)", code);
+    else Log(LOADER_NAME ": mod menu started (victory_on_title_mapped returned %d)", rc);
+}
+
+bool StartInConvertedGame() {
+    auto* base = reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    if (nt->FileHeader.TimeDateStamp != kTitleStamp || nt->OptionalHeader.SizeOfImage < kTitleSize) return false;
+    if (std::memcmp(base + kEntryRva, kEntryHead, sizeof(kEntryHead)) != 0) return false;
+    auto* page = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!page) return false;
+    unsigned char stub[] = {0x51, 0x48, 0x83, 0xec, 0x20,
+                            0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xd0,
+                            0x48, 0x83, 0xc4, 0x20, 0x59,
+                            0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};
+    void* fn = reinterpret_cast<void*>(&AtGameEntry);
+    void* back = base + kEntryRva;
+    std::memcpy(stub + 7, &fn, 8);
+    std::memcpy(stub + 24, &back, 8);
+    std::memcpy(page, stub, sizeof(stub));
+    DWORD old = 0;
+    if (!VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &old)) return false;
+    FlushInstructionCache(GetCurrentProcess(), page, sizeof(stub));
+    g_program = base;
+    unsigned char jump[14] = {0xff, 0x25};
+    std::memcpy(jump + 6, &page, 8);
+    return WriteCode(base + kEntryRva, jump, sizeof(jump));
+}
+#endif
+
 DWORD WINAPI LoaderThread(LPVOID) {
     wchar_t core[MAX_PATH * 2];
 #ifdef SHVI_START_ASI
@@ -322,6 +412,12 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
 #ifdef SHVI_START_ASI
         wchar_t found[MAX_PATH * 2];
         if (FindVyne(found)) DeleteFileW(g_log);
+        wchar_t off[4];
+        if (GetEnvironmentVariableW(L"NO_MODMENU", off, 4)) return TRUE;
+        if (StartInConvertedGame()) {
+            Log(LOADER_NAME ": ready, the menu starts with the game's first instruction");
+            return TRUE;
+        }
 #endif
         if (HANDLE h = CreateThread(nullptr, 0, &LoaderThread, nullptr, 0, nullptr)) CloseHandle(h);
     }
