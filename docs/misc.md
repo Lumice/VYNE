@@ -54,4 +54,4 @@
 
 ---
 
-[← World](world.md) · [All pages](README.md) · [Settings →](settings.md)
+[← Story](story.md) · [All pages](README.md) · [Settings →](settings.md)

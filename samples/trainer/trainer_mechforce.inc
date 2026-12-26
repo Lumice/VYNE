@@ -309,7 +309,7 @@ static void Install(unsigned char* base) {
     g_base = base;
     const auto put = [&](unsigned rva, const unsigned char* head, std::size_t n, void* fn, void** orig) {
         unsigned char* p = base + rva;
-        return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && MH_EnableHook(p) == MH_OK;
+        return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && vyhook::On(p) == MH_OK;
     };
     const bool e = put(0x05258AF0u, kEval, sizeof(kEval), reinterpret_cast<void*>(&EvalDetour), reinterpret_cast<void**>(&g_evalOrig));
     const bool k = put(0x01A358E0u, kBlock, sizeof(kBlock), reinterpret_cast<void*>(&BlockDetour), reinterpret_cast<void**>(&g_blockOrig));

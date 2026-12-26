@@ -47,6 +47,8 @@ public:
     virtual GameMode QueryMode(Invoker& inv) = 0;
 
     virtual Readiness GameReady() { return Readiness::Unknown; }
+    virtual int MainLockDepth() { return 0; }
+    virtual int ReleaseMainLock(int) { return 0; }
 
     virtual std::uint64_t* GlobalPtr(std::int32_t  ) { return nullptr; }
 

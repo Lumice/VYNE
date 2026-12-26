@@ -19,6 +19,7 @@ Some features with descriptions:
 
 - Larp
 - Vodka
+- LMB (LarpMoreBetter 0.9.0)
 
 For GTA VI, Xbox Series build 1.0.2.1, story mode.
 
@@ -29,7 +30,11 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 3. It lists the emulators it finds. Type the number of yours, paste or drag its folder, or type B to browse.
 4. Start the game the way you always do and press **F4** for the menu. **F5** is the quick bar.
 
-**By hand:** install [VISE](https://github.com/letilav0/VISE) (it is in the `vise` folder of the zip; if you have it already, leave it), then copy what is in the zip's `plugins` folder into VISE's `plugins` folder. Nothing goes in the GTA 6 folder.
+**LMB:** pick the folder that has `larp-launcher.exe` in it. In the LMB launcher, leave **Clean Session** off, because it starts the game without mods.
+
+**Updating:** close the game and run `INSTALL-VYNE.cmd` again. Your settings stay.
+
+**By hand:** install [VISE](https://github.com/letilav0/VISE) (it is in the `vise` folder of the zip; if you have it already, leave it), then copy what is in the zip's `plugins` folder into VISE's `plugins` folder. On LMB you don't need VISE: copy what is in `plugins` (`VYNE.asi` and the `VYNE` folder) into LMB's `mods` folder. Nothing goes in the GTA 6 folder.
 
 **Remove it:** run `UNINSTALL-VYNE.cmd`.
 
@@ -37,12 +42,12 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 
 | What | Keyboard | Controller |
 |---|---|---|
-| Open and close the menu | F4 | RB + D-pad Left |
+| Open and close the menu | F4 | RB + D-pad Up |
 | Quick bar (type a command) | F5 | |
 | Preview browser | F6 | |
 | Lighting report | F9 | |
-| Add the marked row to Favourites | Insert | |
-| Give the marked row a hotkey | Home | |
+| Add the marked row to Favourites | Insert | LT + X |
+| Give the marked row a hotkey | Home | LT + Y |
 | Move and change | Arrow keys, or numpad 8 2 4 6 | D-pad |
 | Select | Enter or numpad 5 | A |
 | Back | Backspace or numpad 0 | B |
@@ -54,9 +59,48 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 | Second attack (if it has one) | Right click + left click | LT + RT |
 | Grab (big animals) | Hold left click | Hold RT |
 
-F4, F5, F6, F9, Insert and Home can be changed in **Settings > Hotkeys**, and **Reset Keys** puts them back. You can also give almost any row in the menu, like a car, a gun or a teleport place, its own key.
+All of these keys and the controller buttons for opening the menu can be changed in **Settings > Hotkeys**, and **Reset Keys** puts them back. You can also give almost any row in the menu, like a car, a gun or a teleport place, its own key, up to 3 keys held together, or 2 or more controller buttons held together.
 
 ## Updates
+
+**1.0.2**
+
+*LMB*
+- VYNE now runs on LMB (LarpMoreBetter 0.9.0). The installer finds LMB, puts VYNE in its `mods` folder and leaves your other mods alone. VISE is not needed there. In the LMB launcher, leave Clean Session off.
+
+*New*
+- **Gun shop from anywhere**: the game's own gun shop screen, right where you are and free. You can modify any gun without buying it. It has a Your Guns tab and a Uniques tab, and you choose if guns go to your loadout or your stash.
+- **Items + Money** (Player): over 1,600 items in 16 kinds with search, such as collectibles, memberships, food, contraband and hunted animals. You can hold items in your hands in 17 ways. Food goes in your hand and is only eaten when you click.
+- Jewelry, drugs and cash come in one stash bag on your back, which keeps its things. There is a button to take it off.
+- Carry up to 9999 of the things that stack, throwables too. Rows show how many you have.
+- **Weapon Spawner by kind**: pistols, SMGs, shotguns and so on, with one search for all of them. Uniques and Standouts have a gold star and the word behind the name.
+- **More ammo types**: flamethrower, fireballs, rockets, fireworks, flashbangs and smoke, and a slider for the size.
+- Full Auto and Fast shooting work with throwables.
+- The gravity gun brings things closer or further away with the mouse wheel or the D-pad.
+- The mechanic menu has a Custom tab with Max Out Vehicle, and Open Mechanic Menu is the first row of Vehicle.
+- Remove tracker, Auto Remove Tracker and Spawn without a tracker.
+- Clear beach water when the sea is on land. Swamps and lakes keep their own water.
+- Controller: RB + D-pad Up opens the menu (it was RB + D-pad Left) and you can change it. Hotkeys can be buttons held together.
+- Save everything automatically, a switch for coordinates, and messages only when something goes wrong.
+- A tip under the descriptions, and Take pictures of the menu in Settings.
+- New commands: `gunshop` and `pictures`.
+
+*Changed*
+- Player, Vehicle and the home page are in a new order with fewer tabs. The same features are still there.
+- The docs have every new feature.
+
+*Fixed*
+- The black screen some people had while the game was starting. If you still get it, please send `start.log` and `shvi.log` from the VYNE folder.
+- Black water on flooded land.
+- The Map row in the pause menu staying grey, and M not opening the map.
+- Moving through the menu with the D-pad opened the phone.
+- Tyres that could not be put on in the mechanic menu.
+- The car driving off while you try engines in the mechanic menu, and the camera leaving the wheels.
+- The camera sitting inside big wheels, such as on monster trucks.
+- The empty slot on the weapon wheel now puts your long gun away.
+- Criminal profile and relationship rows now change right away.
+- Telekinesis on people with a helmet: the helmet comes off first.
+- A freeze when a big animal grabbed someone.
 
 **1.0.1**
 - Fixed telekinesis: with your hands empty, clicking while you hold someone pulled out your gun instead of blowing their head up. It happened when Weapons anywhere was on.

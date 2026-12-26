@@ -1,6 +1,23 @@
 # Vehicle
 
-**On this page:** [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Tricks](#driving-tricks) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Tuning](#tuning) · [Customize Vehicle](#customize-vehicle) · [More](#more) · [Vehicle Spawner](#vehicle-spawner) · [Saved cars](#saved-cars)
+**On this page:** [Open Mechanic Menu](#open-mechanic-menu) · [Vehicle Spawner](#vehicle-spawner) · [Saved cars](#saved-cars) · [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Tricks](#driving-tricks) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Customize Vehicle](#customize-vehicle) · [Tuning](#tuning)
+
+## Open Mechanic Menu
+
+The first row: opens the game's own mechanic screen right where you are, with everything free. What VYNE adds to it is under [Tuning](#tuning).
+
+## Vehicle Spawner
+
+- **Search**: type a name and the list follows. Enter spawns the car
+- **Kind**: all, cars, motorcycles, boats, planes, helicopters, cycles, other
+- **Type**: 17 classes such as super, sports, muscle and SUVs
+- **Standouts**: a page with the game's standout cars, with their own parts and paint. They have a gold star and the word Standout behind the name
+- **Car card**: the game's own stats of the marked vehicle
+
+## Saved cars
+
+- **Save the car I'm in**: every part, paint, wheel, stance and livery on it, and the plate. The name is made for you
+- **Save with a name I type**: type a name, then Enter
 
 ## Driving: Speed & power
 
@@ -31,6 +48,9 @@
 - **Super downforce**: drive on walls and ceilings
 - **Sticky tyres**: hold the road while accelerating
 - **Super brake**: stops the car dead
+- **Copy handling from this car**
+- **Paste handling onto this car**
+- **Copy handling: drift tune**: drift cars
 
 ## Driving: Tricks
 
@@ -70,25 +90,20 @@
 - **No contact**: pass through cars
 - **Repair**
 - **Auto repair**
+- **No visual damage**
+- **Wheels cannot break**
 
 ## Vehicle Options
 
 - **Spawn inside the vehicle**
+- **Spawn without a tracker**
 - **Delete my previous spawned vehicle**
 - **Repair**
+- **Remove tracker**
+- **Auto Remove Tracker**
 - **Eject nearest driver**
 - **Explode**
 - **Delete**
-
-## Tuning
-
-- **Open the mechanic menu**: right where you are
-- **Any mechanic takes any vehicle**
-- **Every mechanic sells every part**: exclusive parts too
-- **Mechanic: also parts the game switched off**: may be unfinished
-- **Mechanic: get unstuck**: ends the shop visit
-
-The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyres, tyre style, suspension, camber, wheel spacing, sizes and liveries, on cars and bikes, all free.
 
 ## Customize Vehicle
 
@@ -123,22 +138,6 @@ The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyr
 ### Parts the mechanic doesn't have
 
 - **Read this car's parts**: fills a list with every other part that fits the car you are in
-
-### Handling
-
-- **Steering bias**: -1 to 1
-- **Handbrake**
-- **Drift mode**: low grip
-- **Tyre grip**: 1 = normal (0.1 to 3)
-- **Super grip**: no sliding, a little downforce
-- **Car gravity**: 9.8 = normal (0 to 35)
-- **No gravity**
-- **Super downforce**: drive on walls and ceilings
-- **Sticky tyres**: hold the road while accelerating
-- **Super brake**: stops the car dead
-- **Copy handling from this car**
-- **Paste handling onto this car**
-- **Copy handling: drift tune**: drift cars
 
 ### Lights
 
@@ -178,9 +177,7 @@ The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyr
 
 ### Extras
 
-- **Keep engine on**: stays running when you leave
 - **Shuffle to next seat**
-- **Max out vehicle**: repair, shine, all extras, better grip
 - **Attach nearest trailer**
 - **Detach trailer**
 - **Drive in air**: invisible road; RB raises it, LB lowers it
@@ -192,22 +189,17 @@ The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyr
 - **Vehicle convoy**: nearby cars line up and follow you, up to 8
 - **Vehicle convoy: disband**: cars go back to normal
 
-### Fun & Stunts
+## Tuning
 
-- **Bouncy car**: your car hops by itself
-- **Car jump**: Space or RB
-- **Horn boost**: E or L3: rocket forward
-- **Car guns**: fire or E: blast 24 m ahead
-- **Super downforce**: drive on walls and ceilings
-- **Super brake**: stops the car dead
-- **Bunny hop**
-- **Invisible vehicle**
-- **Launch upwards**
-- **Rainbow car**
-- **Car gravity**: 9.8 = normal (0 to 35)
-- **No gravity**
+- **Open Mechanic Menu**: right where you are. Also the first row of Vehicle
+- **Any mechanic takes any vehicle**
+- **Every mechanic sells every part**: exclusive parts too
+- **Mechanic: also parts the game switched off**: may be unfinished
+- **Mechanic: get unstuck**: ends the shop visit
 
-## More
+The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyres, tyre style, suspension, camber, wheel spacing, sizes and liveries, on cars and bikes, all free. The first tab, **Custom**, has a **Max Out Vehicle** button. The car stays still while you try engines, and the camera stays on the wheels while you change them.
+
+### More
 
 - **Paint**: 160 colours on the main colour, second colour, third colour or trim
 - **Custom paint**: red, green and blue sliders, puts on the nearest paint the car has
@@ -219,19 +211,6 @@ The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyr
 - **Dirt**: 0 to 15
 - **Top speed change**: -90 to 300 percent
 
-## Vehicle Spawner
-
-- **Search**: type a name and the list follows. Enter spawns the car
-- **Kind**: all, cars, motorcycles, boats, planes, helicopters, cycles, other
-- **Type**: 17 classes such as super, sports, muscle and SUVs
-- **Standouts**: a page with the game's standout cars, with their own parts and paint. They have a gold star behind the name
-- **Car card**: the game's own stats of the marked vehicle
-
-## Saved cars
-
-- **Save the car I'm in**: every part, paint, wheel, stance and livery on it, and the plate. The name is made for you
-- **Save with a name I type**: type a name, then Enter
-
 ---
 
-[← Weapons](weapons.md) · [All pages](README.md) · [Spawn →](spawn.md)
+[← Player](player.md) · [All pages](README.md) · [Weapons →](weapons.md)

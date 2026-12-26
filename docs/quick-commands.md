@@ -74,7 +74,8 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 
 | Command | What it does | Also works |
 |---|---|---|
-| `give <weapon or type>` | Give a gun or item by name, or a whole type: smg, rifle, shotgun, sniper, pistol, mg, heavy, melee, throwable, ammo | `gun`, `weapon` |
+| `give <weapon or type>` | Give a gun or item by name, or a whole type: pistol, revolver, smg, assault, rifle, shotgun, sniper, mg, launcher, special, throwable, knife, melee, ammo | `gun`, `weapon` |
+| `gunshop` | The real gun shop right here | `modify`, `gunmods`, `weaponshop` |
 | `giveall` | Every weapon there is | `allguns`, `allweapons` |
 | `ammo` | Fill up the gun in your hand | `refill` |
 | `maxammo` | All the ammo you can carry, every kind | `fullammo` |
@@ -134,6 +135,7 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 | `savegame` | Save the game now | `save` |
 | `skipcutscene` | Skip this cutscene | `skip` |
 | `unlockmap` | Clear the fog off the map | `revealmap` |
+| `pictures` | A picture of the home page and every main tab of the menu | `screenshots`, `menupics` |
 
 ---
 
