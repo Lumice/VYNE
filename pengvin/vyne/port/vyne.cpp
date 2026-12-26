@@ -334,6 +334,8 @@ int ApiScriptObjectUnpin(std::uint64_t pin) {
     return Refused("script_object_unpin") ? SHVI_E_NOT_READY : g->profile->UnpinScriptObject(pin);
 }
 
+// A function added at the end of VYNE's API would be null here: give it one, then name it below.
+static_assert(sizeof(shvi_api) == offsetof(shvi_api, world_ref) + sizeof(void *));
 const shvi_api g_api = {
     sizeof(shvi_api),      SHVI_ABI_MAJOR,     SHVI_ABI_MINOR,       ApiLog,
     ApiGameName,           ApiGameBuild,       ApiIsBlocked,         ApiScriptRegister,

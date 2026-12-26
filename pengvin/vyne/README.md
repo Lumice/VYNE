@@ -112,9 +112,7 @@ The result is `target/quick/libvyne.so`. `cargo test --release` tests it with a 
 
 ## Updating
 
-Most changes to VYNE need nothing here: build and test again. If a change touches a place that `port.patch` also changes, the build stops and names the file and the lines. Then edit that part of `port.patch` to match VYNE's new code. Line numbers in the patch may be off, the lines around a change may not.
-
-New code that hooks the title, changes its code or allocates executable memory needs a look, even if it builds: use `vyPatchCode` and `pv_near_alloc` as `port.patch` does elsewhere.
+With every VYNE release, the port needs its version raised (`python3 port/update.py version 1.0.2-pengvin.1`): the launcher only offers an update when it changes. `python3 port/update.py check` then tells whether `port.patch` still fits VYNE's source, and where it does not. [CLAUDE.md](CLAUDE.md) has all the steps, for people and for Claude.
 
 ## Credits and license
 

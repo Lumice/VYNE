@@ -4,7 +4,7 @@
 //!
 //! VYNE's own files are never changed. A copy of them goes to `OUT_DIR`, where [`rewrite`] turns
 //! what is Windows' into what compat/ has, and `port/port.patch` makes the changes that need thought.
-//! To change the patch, see README.md.
+//! To change the patch, see CLAUDE.md.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -99,7 +99,7 @@ fn apply(name: &str, text: &str, hunks: &[Hunk<'_>]) -> String {
             .min_by_key(|at| at.abs_diff(want))
             .unwrap_or_else(|| {
                 panic!(
-                    "port.patch: {name} changed near line {} (see \"Updating\" in README.md):\n{}",
+                    "port.patch: {name} changed near line {} (see \"Fixing the patch\" in CLAUDE.md):\n{}",
                     hunk.line,
                     hunk.old.concat()
                 )
