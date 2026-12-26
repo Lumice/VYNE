@@ -83,7 +83,7 @@ void SeaTick() {
     const float dt = std::min(0.1f, static_cast<float>(now - seaAt_) / 1000.0f);
     seaAt_ = now;
     const Feature* lv = Find("sea.level");
-    if (!lv || (lv->f == 0 && seaNow_ == 0 && !seaMine_)) return;
+    if (!lv || (lv->f == 0 && seaNow_ == 0 && !seaMine_ && !seaWet_ && !seaLit_)) return;
     const Feature* sp = Find("sea.speed"); const Feature* land = Find("sea.land");
     const float step = sp && sp->f > 0 ? std::max(sp->f, std::fabs(lv->f - seaNow_) / 8.0f) * dt : 1000.0f;
     seaNow_ += std::clamp(lv->f - seaNow_, -step, step);
