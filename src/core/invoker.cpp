@@ -7,7 +7,14 @@
 namespace shvi {
 namespace {
 
-bool CallTargetSeh(const NativeTarget* t, rage::NativeCallContext* ctx, rage::VectorFixupFn fix) {
+struct FaultInfo { unsigned long code = 0; void* at = nullptr; unsigned long long touched = 0; };
+int KeepFault(EXCEPTION_POINTERS* e, FaultInfo* f) {
+    const EXCEPTION_RECORD* r = e->ExceptionRecord;
+    f->code = r->ExceptionCode, f->at = r->ExceptionAddress;
+    f->touched = r->NumberParameters >= 2 ? r->ExceptionInformation[1] : 0;
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+bool CallTargetSeh(const NativeTarget* t, rage::NativeCallContext* ctx, rage::VectorFixupFn fix, FaultInfo* info) {
     __try {
         if (t->handler) {
             t->handler(ctx);
@@ -16,7 +23,7 @@ bool CallTargetSeh(const NativeTarget* t, rage::NativeCallContext* ctx, rage::Ve
             t->thunk(t->fn, ctx);
         }
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (KeepFault(GetExceptionInformation(), info)) {
         return false;
     }
 }
@@ -57,10 +64,16 @@ std::uint64_t* Invoker::CallImpl(bool gated) {
         ++unresolved_;
         return ret_;
     }
-    if (!CallTargetSeh(&t, &ctx_, fixup_)) {
+
+
+    const int depth = lockDepth_ ? lockDepth_() : 0;
+    FaultInfo info;
+    if (!CallTargetSeh(&t, &ctx_, fixup_, &info)) {
+        const int freed = lockRelease_ ? lockRelease_(depth) : 0;
         ++faults_;
         std::memset(ret_, 0, sizeof(ret_));
         SHVI_LOG("invoker: native 0x%016llX faulted (bad arguments?)", hash_);
+        SHVI_LOG("invoker: fault %08lX at %p touching %llX; main lock was held %d deep, gave back %d", info.code, info.at, info.touched, depth, freed);
         return ret_;
     }
     lastFailed_ = false;

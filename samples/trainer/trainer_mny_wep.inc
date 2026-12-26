@@ -182,7 +182,7 @@ inline Pad ReadPad() {
         if (get(i, &s) == 0) { p.buttons = s.buttons; p.lt = s.lt; p.rt = s.rt; p.lx = s.lx; p.ly = s.ly; p.ok = true; break; }
     struct EnginePad { unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
     using EngineFn = unsigned(__cdecl*)(EnginePad*);
-    static const EngineFn engine = reinterpret_cast<EngineFn>(GetProcAddress(GetModuleHandleW(nullptr), "vyne_pad_state"));
+    static const EngineFn engine = reinterpret_cast<EngineFn>(EngineExport("vyne_pad_state"));
     EnginePad e{};
     if (engine && engine(&e)) {
         p.buttons |= e.buttons;

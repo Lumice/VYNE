@@ -11,10 +11,11 @@
 - **Sea level**: metres, 0 = normal (-500 to 100)
 - **Sea level speed**: metres a second, 0 = at once (0 to 20)
 - **Rising sea floods the land**
+- **Clear beach water on land**: swamps and lakes keep their own
 - **Sea level back to normal**
 - **Wind direction**: degrees it blows from (0 to 345)
 - **Wind direction back to the game's**
 
 ---
 
-[← Time](time.md) · [All pages](README.md) · [World →](world.md)
+[← World](world.md) · [All pages](README.md) · [Time →](time.md)

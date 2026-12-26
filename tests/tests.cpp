@@ -196,6 +196,22 @@ TEST(invoker_unresolved_fault_and_gate) {
     CHECK(inv.Invoke<int>(1, 1, 1) == 2);
 }
 
+static int g_testLock = 0;
+TEST(invoker_fault_gives_the_lock_back) {
+    Invoker inv([](std::uint64_t h) -> rage::NativeHandler {
+        if (h == 1) return [](rage::NativeCallContext*) { ++g_testLock; *reinterpret_cast<volatile int*>(0x10) = 1; --g_testLock; };
+        return [](rage::NativeCallContext*) { ++g_testLock; --g_testLock; };
+    });
+    int asked = 0;
+    inv.SetMainLock([] { return g_testLock; }, [&](int d) { ++asked; int n = 0; while (g_testLock > d) --g_testLock, ++n; return n; });
+    g_testLock = 2;
+    inv.Invoke<void>(2);
+    CHECK(g_testLock == 2 && asked == 0);
+    inv.Invoke<void>(1);
+    CHECK(inv.LastCallFailed() && g_testLock == 2 && asked == 1);
+    g_testLock = 0;
+}
+
 TEST(invoker_crossmap) {
     Crossmap cm;
     std::size_t bad = 0;

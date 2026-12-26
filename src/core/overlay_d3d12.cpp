@@ -655,6 +655,19 @@ void RunCallbacks(const PresentContext& ctx) {
     }
 }
 
+bool NothingToShow(Chain& c) {
+    {
+        ImageStore& s = Images();
+        std::lock_guard<std::mutex> g(s.mu);
+        for (int k = 0; k < kImageSlots; ++k) if (c.img[k].ver != s.ver[k]) return false;
+    }
+    const std::shared_ptr<const Frame> f = G->list ? G->list->Front() : nullptr;
+    const ULONGLONG now = GetTickCount64();
+    const std::uint64_t gen = G->list ? G->list->Generation() : 0;
+    if (gen != G->seenGeneration || G->generationSeenAt == 0) G->seenGeneration = gen, G->generationSeenAt = now;
+    return !f || f->empty();
+}
+
 void DrawFrame(void* p) {
     auto* a = static_cast<FrameArgs*>(p);
     Chain& c = G->chain;
@@ -688,6 +701,7 @@ void DrawFrame(void* p) {
         return;
     }
 
+    if (c.built && G->callbacks.empty() && !G->testPattern && !G->faultNextFrame && NothingToShow(c)) return;
     UINT i = sc3->GetCurrentBackBufferIndex();
     if (i >= c.buffers.size()) {
         return;

@@ -88,4 +88,4 @@ Save your game first. These change your story progress.
 
 ---
 
-[← Player](player.md) · [All pages](README.md) · [Weapons →](weapons.md)
+[← Time](time.md) · [All pages](README.md) · [Misc →](misc.md)
