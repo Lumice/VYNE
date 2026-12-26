@@ -38,7 +38,7 @@ Close the PengVIn launcher and open it again afterwards.
 **3. Turn it on and play**
 
 1. In the **Installed** tab, switch **VYNE** on.
-2. Start the title, load story mode and press **F4** (controller: **RB + d-pad left**).
+2. Start the title, load story mode and press **F4** (controller: **RB + d-pad up**).
 
 To update, open **Browse** again: VYNE shows when a newer version is there.
 
@@ -55,7 +55,7 @@ To update, open **Browse** again: VYNE shows when a newer version is there.
 
 | | Keyboard | Controller |
 |---|---|---|
-| Open or close the menu | F4 | RB + d-pad left |
+| Open or close the menu | F4 | RB + d-pad up |
 | Move | Arrow keys | D-pad |
 | Select | Enter | A |
 | Go back | Backspace | B |
@@ -63,18 +63,18 @@ To update, open **Browse** again: VYNE shows when a newer version is there.
 | Quick bar (type a command) | F5 | |
 | Preview browser | F6 | |
 | Lighting report | F9 | |
-| Favourite / hotkey for the marked row | Insert / Home | |
+| Favourite / hotkey for the marked row | Insert / Home | LT + X / LT + Y |
 
-**Settings > Hotkeys** changes any of the keys. **Settings > Turn everything off** switches off all features at once.
+**Settings > Hotkeys** changes any of the keys and controller buttons. **Settings > Turn everything off** switches off all features at once.
 
-The menu starts about half a second after you are in story mode. In an online or changing session VYNE stops, and stays off until the title is restarted, as on Windows.
+The menu starts a second or two after you are in story mode. In an online or changing session VYNE stops, and stays off until the title is restarted, as on Windows.
 
 ## Shared keys
 
 With two of these on, one press does both. Change the key in one of them.
 
 - **F4:** Kerosene, ViceHook, Skyline and GyroAim
-- **RB + d-pad left:** VISE, Skyline and NSFWear. VYNE's controller buttons cannot be changed.
+- **RB + d-pad up:** Kerosene
 - **F5:** Protagonist Swap, Mission Replay, NSFWear and FruitBridge's microphone
 - **F6:** Villain FPS, Mimi Police and Game Device
 - **F9:** Topper Trainer, Leonida Undead, FasterMP and Webshooters
@@ -88,6 +88,7 @@ These need Windows or an online service. Their rows are still in the menu and do
 - downloads
 - the in-menu web browser and TV
 - pasting from the clipboard, and graphics card temperatures
+- "Take pictures of the menu" and the `pictures` command
 - the menu's own fonts: text is in PengVIn's font, and letters it does not have (Cyrillic, Chinese) show as `?`
 
 The banner and vehicle pictures are only in VYNE's Windows release, not in its source. To see them, copy that release's `vyne` folder (with `banners` and `vehicles`) into `.pengvin/data/vyne/` in the mods folder.

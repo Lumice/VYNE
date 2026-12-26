@@ -48,6 +48,8 @@ const VK_F4: u8 = 0x73;
 const MODE: usize = 0xAAE_3B70;
 /// `script_call`, where PengVIn puts its own 14-byte jump.
 const SCRIPT_CALL: usize = 0x3DE_1F10;
+/// Gives an entity its reference. The stand-in player has none of what the title's own needs.
+const MAKE_REF: usize = 0x2A_6520;
 const PLAYER_PED: usize = 0xAB5_6E38;
 const STORY_MODE: u32 = 0x5B5E_EFFE;
 /// One of the modes `kOtherContentModes` names.
@@ -676,6 +678,10 @@ fn map_title(path: &str) {
                     assert!(OWN.set(own).is_ok());
                     let jump = [0xFF, 0x25, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
                     std::ptr::copy_nonoverlapping(jump.as_ptr(), (image + SCRIPT_CALL) as *mut u8, 14);
+                    // mov qword ptr [rdx], 1; mov rax, rdx; ret
+                    let make_ref = [0x48, 0xC7, 0x02, 1, 0, 0, 0, 0x48, 0x89, 0xD0, 0xC3];
+                    assert!((rva..rva + len).contains(&MAKE_REF));
+                    std::ptr::copy_nonoverlapping(make_ref.as_ptr(), (image + MAKE_REF) as *mut u8, make_ref.len());
                 }
                 assert_eq!(mprotect((image + rva) as *mut c_void, len, PROT_READ | PROT_EXEC), 0);
             }
@@ -834,7 +840,18 @@ fn the_port_loads_and_its_menu_opens() {
     // The guard needs 30 offline ticks before anything of VYNE runs.
     step(20);
     assert!(NATIVES.lock().unwrap().is_empty(), "VYNE ran before the online guard was armed");
-    step(100);
+    // Then VYNE waits until the player has had a reference for a second.
+    let opened = || LOG.lock().unwrap().iter().any(|line| line.contains("game-ready gate open"));
+    step(20);
+    assert!(!opened(), "VYNE did not wait for the player to settle");
+    for _ in 0..100 {
+        if opened() {
+            break;
+        }
+        step(10);
+    }
+    assert!(opened(), "VYNE never started");
+    step(60);
     let before = LOG.lock().unwrap().len();
     println!("--- idle: {:?}", drawn());
     key(VK_F4, true);

@@ -40,7 +40,7 @@ std::arch::global_asm!(
     ".hidden pv_capture_key, pv_capture_mode, pv_capture_mouse, pv_capture_status",
     ".hidden pv_check_update, pv_enumerate, pv_guard_pad, pv_has_patch_paused, pv_mouse_down, pv_near_alloc",
     ".hidden pv_near_code, pv_near_free, pv_near_seal_rx, pv_pad_family, pv_patch_paused",
-    ".hidden pv_persistent, pv_script_program, pv_startup, pv_take_wheel, pv_tls_block",
+    ".hidden pv_listen_wheel, pv_persistent, pv_script_program, pv_startup, pv_take_wheel, pv_tls_block",
     ".hidden pv_uppercase, scriptRegister, scriptUnregister, setHookKey, showNotification",
     ".hidden vhshim_attach, vhshim_data_dir, vhshim_image, vhshim_in_script, vhshim_in_view",
     ".hidden vhshim_stopping, vhshim_title_dir, vhshim_utf8_to_wide, vhshim_wait, vhshim_wide_to_utf8",

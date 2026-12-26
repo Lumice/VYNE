@@ -13,11 +13,12 @@ pub struct Mouse {
     frame: u8,
     wheel: i32,
     capture: bool,
+    listen: bool,
 }
 
 impl Mouse {
     pub const fn new() -> Self {
-        Self { held: 0, edges: 0, frame: 0, wheel: 0, capture: false }
+        Self { held: 0, edges: 0, frame: 0, wheel: 0, capture: false, listen: false }
     }
 
     /// One sample. True: the title must not get it.
@@ -27,7 +28,7 @@ impl Mouse {
         }
         self.edges |= buttons & !self.held;
         self.held = buttons;
-        if self.capture {
+        if self.capture || self.listen {
             let notches = wheel.clamp(-WHEEL_LIMIT, WHEEL_LIMIT);
             self.wheel = (self.wheel + notches).clamp(-WHEEL_LIMIT, WHEEL_LIMIT);
         }
@@ -46,7 +47,15 @@ impl Mouse {
 
     pub fn set_capture(&mut self, on: bool, focus: bool) {
         self.capture = on && focus;
-        if !self.capture {
+        if !self.capture && !self.listen {
+            self.wheel = 0;
+        }
+    }
+
+    /// Counts the wheel and leaves it to the title. Focus loss ends it: it is asked for every frame.
+    pub fn set_listen(&mut self, on: bool) {
+        self.listen = on;
+        if !on && !self.capture {
             self.wheel = 0;
         }
     }
@@ -104,6 +113,20 @@ mod tests {
         m.sample(0, -2, true);
         m.set_capture(false, true);
         assert_eq!(m.take_wheel(), 0, "released: the rest is dropped");
+    }
+
+    #[test]
+    fn listening_counts_the_wheel_and_leaves_it_to_the_title() {
+        let mut m = Mouse::new();
+        m.set_listen(true);
+        assert!(!m.sample(0, 2, true), "the title gets it too");
+        assert_eq!(m.take_wheel(), 2);
+        m.sample(0, -3, true);
+        m.set_capture(false, true);
+        assert_eq!(m.take_wheel(), -3, "ending a capture leaves the count");
+        m.sample(0, 1, true);
+        m.set_listen(false);
+        assert_eq!(m.take_wheel(), 0, "stopped: the rest is dropped");
     }
 
     #[test]

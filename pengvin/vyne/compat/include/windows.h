@@ -279,6 +279,8 @@ void pv_guard_pad(uint32_t hide, uint32_t pass, uint32_t passMs);
 void pv_capture_mouse(int on);
 int pv_mouse_down(int vk);
 int pv_take_wheel();
+// Counts the wheel for pv_take_wheel without taking it from the title.
+void pv_listen_wheel(int on);
 void pv_input_event(int, int);
 void pv_snapshot(const char *);
 const char *pv_directory();

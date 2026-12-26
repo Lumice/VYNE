@@ -386,6 +386,8 @@ int Load(void *) {
                                               profile->VectorFixup());
     Core *raw = core.get();
     core->invoker->SetGate([raw] { return raw->guard.Allowed(); });
+    core->invoker->SetMainLock([profile] { return profile->MainLockDepth(); },
+                               [profile](int depth) { return profile->ReleaseMainLock(depth); });
     std::size_t bad = 0;
     if (core->denylist.LoadFile(host.dataDir + L"/denylist.txt", &bad)) {
         core->invoker->SetDenylist(&core->denylist);
@@ -427,6 +429,9 @@ extern "C" int shvi_trace_end(void *out, int max) {
 
 // Whether VYNE's script may run in this tick. An online or changing session stops it for good.
 static std::uint64_t g_waitsBefore = 0;
+// How deep this thread held the title's main lock when the tick began: a native that faulted may
+// have left it held, and the title would then stop.
+static int g_lockBefore = 0;
 extern "C" bool vyne_tick_begin(bool player, bool extra) {
     using namespace shvi;
     if (!g || g->stopped)
@@ -454,9 +459,13 @@ extern "C" bool vyne_tick_begin(bool player, bool extra) {
     if (!thread || !TickBegin(thread, extra))
         return false;
     g_waitsBefore = g_waits;
+    g_lockBefore = g->profile->MainLockDepth();
     return true;
 }
 extern "C" void vyne_tick_end() {
+    static int said = 0;
+    if (const int freed = shvi::g->profile->ReleaseMainLock(g_lockBefore); freed > 0 && said++ < 20)
+        SHVI_LOG("tick: the game's main lock was still held, gave back %d", freed);
     shvi::TickEnd();
     if (shvi::g_waits != g_waitsBefore)
         shvi::overlay::FinishTickDrawList(true);

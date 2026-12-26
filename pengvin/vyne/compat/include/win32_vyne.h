@@ -317,6 +317,8 @@ inline int localtime_s(std::tm *out, const time_t *t) {
 }
 #define YieldProcessor _mm_pause
 #define _ReturnAddress() __builtin_return_address(0)
+// With a frame pointer, which asking for the frame gives the function, it is just above the saved one.
+#define _AddressOfReturnAddress() (static_cast<void *>(static_cast<void **>(__builtin_frame_address(0)) + 1))
 #define _InterlockedOr(p, v) __sync_fetch_and_or(p, v)
 template <class T, class V> inline T vyExchange(volatile T *p, V v) {
     return __atomic_exchange_n(p, T(v), __ATOMIC_SEQ_CST);

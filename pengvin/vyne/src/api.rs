@@ -231,6 +231,12 @@ pub extern "C" fn pv_capture_mouse(on: i32) {
     })
 }
 
+/// Counts the wheel for `pv_take_wheel` without taking it from the title.
+#[unsafe(no_mangle)]
+pub extern "C" fn pv_listen_wheel(on: i32) {
+    guarded((), || input().mouse.set_listen(on != 0));
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pv_mouse_down(vk: i32) -> i32 {
     guarded(0, || i32::from(input().mouse.down(vk)))

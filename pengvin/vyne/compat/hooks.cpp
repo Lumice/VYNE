@@ -130,13 +130,17 @@ MH_STATUS MH_QueueEnableHook(void *target) {
     });
 }
 
+// As MinHook's: the first error, with every other queued hook still switched on.
 MH_STATUS MH_ApplyQueued() {
-    return each(nullptr, [](Hook &h) {
+    MH_STATUS first = MH_OK;
+    each(nullptr, [&first](Hook &h) {
         if (h.queued && !h.on)
-            set(h, true);
+            if (const MH_STATUS s = set(h, true); s != MH_OK && first == MH_OK)
+                first = s;
         h.queued = false;
         return MH_OK;
     });
+    return first;
 }
 
 const char *MH_StatusToString(MH_STATUS s) {
