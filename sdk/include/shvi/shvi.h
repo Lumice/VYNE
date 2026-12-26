@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define SHVI_ABI_MAJOR 1
-#define SHVI_ABI_MINOR 7
+#define SHVI_ABI_MINOR 8
 
 #define SHVI_OK               0
 #define SHVI_E_INVALID_ARG   -1
@@ -62,6 +62,14 @@ typedef struct shvi_entity_ref { uint64_t lo, hi; } shvi_entity_ref;
 #define SHVI_ENTITY_VEHICLE 1
 #define SHVI_ENTITY_OBJECT  2
 #define SHVI_ENTITY_PICKUP  3
+
+/* An entity as its pool has it. Looking at one takes nothing from the game; a shvi_entity_ref to one
+   takes a slot of a pool of 1850, and the game stops itself when it needs a slot and there is none. */
+typedef struct shvi_entity_info {
+    void*    object;
+    uint32_t id;         /* pool handle: another entity in the same place has another */
+    float    distance2;  /* from `at`, squared */
+} shvi_entity_info;
 
 typedef struct shvi_api {
     uint32_t size;
@@ -101,6 +109,12 @@ typedef struct shvi_api {
 
     int       (*script_object_pin)(uint64_t object, uint64_t* pin);
     int       (*script_object_unpin)(uint64_t pin);
+
+    /* ABI 1.8. The entities of `kind` within `radius` metres of `at` (3 floats, NULL: all) and of `model`
+       (0: any), nearest first. Writes at most `max` and returns how many there are, or below 0. */
+    int       (*world_find)(uint32_t kind, const float* at, float radius, uint64_t model, shvi_entity_info* out, int max);
+    /* A reference to one of them: 1, or 0 when it is gone or the game needs the slots that are left. */
+    int       (*world_ref)(uint32_t kind, const shvi_entity_info* entity, shvi_entity_ref* out);
 } shvi_api;
 
 #if defined(_WIN32)

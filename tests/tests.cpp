@@ -310,7 +310,9 @@ TEST(invoker_has_mapped_and_abi_1_5) {
     CHECK(SHVI_API_HAS(&a, native_exists));
     CHECK(offsetof(shvi_api, script_function_call) == offsetof(shvi_api, native_exists) + sizeof(void*));
     CHECK(offsetof(shvi_api, script_object_pin) == offsetof(shvi_api, script_function_call) + sizeof(void*));
-    CHECK(SHVI_ABI_MINOR >= 7 && sizeof(shvi_api) == offsetof(shvi_api, script_object_unpin) + sizeof(void*));
+    CHECK(offsetof(shvi_api, world_find) == offsetof(shvi_api, script_object_unpin) + sizeof(void*));
+    CHECK(offsetof(shvi_api, world_ref) == offsetof(shvi_api, world_find) + sizeof(void*));
+    CHECK(SHVI_ABI_MINOR >= 8 && sizeof(shvi_api) == offsetof(shvi_api, world_ref) + sizeof(void*));
     {
         shvi_api old{};
         old.size = offsetof(shvi_api, script_function_call);
@@ -1154,6 +1156,21 @@ TEST(vi_entity_pool_lookup_by_world_like_0x143C30F40) {
     CHECK(ecs::WorldPoolItem(T, (id & ~0x1FFFFu) | 2) == 0);
     CHECK(ecs::WorldPoolItem(T, (id & ~(0x1Fu << 17)) | (4u << 17)) == 0);
     CHECK(ecs::WorldPoolItem(T, id | 0x1FFFF) == 0);
+}
+
+TEST(vi_entity_pool_keeps_slots_for_the_game) {
+    namespace ecs = shvi::gta6::ecs;
+    alignas(16) std::uint8_t p[0x40] = {};
+    const auto P = reinterpret_cast<std::uintptr_t>(p);
+    auto set = [&](std::uint32_t capacity, std::uint32_t count) {
+        std::memcpy(p + ecs::pool::kCapacity, &capacity, 4);
+        std::memcpy(p + ecs::pool::kCount, &count, 4);
+    };
+    set(1850, 0);    CHECK(ecs::PoolHasMoreThan(P, 300));
+    set(1850, 1549); CHECK(ecs::PoolHasMoreThan(P, 300));
+    set(1850, 1550); CHECK(!ecs::PoolHasMoreThan(P, 300));
+    set(1850, 1850); CHECK(!ecs::PoolHasMoreThan(P, 300));
+    set(100, 0);     CHECK(!ecs::PoolHasMoreThan(P, 300));
 }
 
 TEST(vi_entity_matrix_offsets_like_0x141B4F130_and_0x145B8F760) {

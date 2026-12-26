@@ -4094,12 +4094,26 @@ private:
         return 0;
     }
 
-    static std::vector<Ref> Nearby(const Ctx& c, std::uint32_t kind, float radius, bool skipOwn) {
-        std::vector<Ref> buf(512);
-        int n = shvi::world_get_all(kind, buf.data(), static_cast<int>(buf.size()));
-        if (n < 0) n = 0;
-        buf.resize(static_cast<std::size_t>(std::min<int>(n, static_cast<int>(buf.size()))));
+    // A reference only for the entities asked for: one for each entity of the world fills the game's pool of them.
+    static std::vector<Ref> FindRefs(std::uint32_t kind, const Vec3& at, float radius, std::size_t most) {
+        std::vector<shvi_entity_info> found(most);
+        const float pos[3] = {at.x, at.y, at.z};
+        const int n = shvi::world_find(kind, pos, radius, 0, found.data(), static_cast<int>(most));
+        std::vector<Ref> refs;
+        if (n == SHVI_E_UNSUPPORTED) {
+            refs.resize(512);
+            const int all = shvi::world_get_all(kind, refs.data(), static_cast<int>(refs.size()));
+            refs.resize(static_cast<std::size_t>(std::clamp(all, 0, static_cast<int>(refs.size()))));
+            return refs;
+        }
+        for (int i = 0; i < n && i < static_cast<int>(most); ++i)
+            if (Ref r{}; shvi::world_ref(kind, found[static_cast<std::size_t>(i)], &r)) refs.push_back(r);
+        return refs;
+    }
+    static std::vector<Ref> Nearby(const Ctx& c, std::uint32_t kind, float radius, bool skipOwn, std::size_t most = 512) {
         Vec3 me = A::GET_ENTITY_COORDS(c.ped, true);
+        // The game can answer for a ped with its body's place, a little way off.
+        const std::vector<Ref> buf = FindRefs(kind, me, radius + (kind == SHVI_ENTITY_PED ? 10.0f : 0.1f), most);
         std::vector<std::pair<float, Ref>> out;
         for (const Ref& r : buf) {
             if (!Valid(r) || (skipOwn && (Same(r, c.ped) || Same(r, c.veh)))) continue;
@@ -7550,7 +7564,7 @@ private:
         int before = 0;
         std::uint64_t task = 0;
         std::uint64_t pin = 0;
-        std::vector<Ref> known;
+        std::vector<std::uint32_t> known;
         int newLogged = 0;
         int dumps = 0, changes = 0;
         std::uint64_t last[12] = {};
@@ -9376,7 +9390,7 @@ public:
     Ref grab_{};
     bool ObjPick(Ctx& c) {
         if (Valid(grab_) && A::DOES_ENTITY_EXIST(grab_)) return true;
-        auto v = Nearby(c, SHVI_ENTITY_OBJECT, 15.0f, true);
+        auto v = Nearby(c, SHVI_ENTITY_OBJECT, 15.0f, true, 1);
         grab_ = v.empty() ? Ref{} : v.front();
         if (!Valid(grab_)) { flash_ = "NO OBJECT WITHIN 15 M"; flashUntil_ = GetTickCount64() + 2500; }
         return Valid(grab_);
@@ -10356,36 +10370,27 @@ private:
     }
 #endif
     int CountModelNear(std::uint32_t kind, ModelKey model, const Vec3& pos, float radius) {
-        if (!exists_("GET_ENTITY_MODEL") || !exists_("GET_ENTITY_COORDS")) return -1;
-        std::vector<Ref> buf(512);
-        int n = shvi::world_get_all(kind, buf.data(), static_cast<int>(buf.size()));
-        int hits = 0;
-        for (int i = 0; i < n && i < static_cast<int>(buf.size()); ++i) {
-            const Ref& r = buf[static_cast<std::size_t>(i)];
-            if (!Valid(r) || ModelOf(r) != model) continue;
-            if (Dist2(A::GET_ENTITY_COORDS(r, false), pos) <= radius * radius) ++hits;
-        }
-        return hits;
+        const float at[3] = {pos.x, pos.y, pos.z};
+        return std::max(shvi::world_find(kind, at, radius, model, nullptr, 0), -1);
+    }
+    static std::vector<shvi_entity_info> OfModel(std::uint32_t kind, ModelKey model) {
+        std::vector<shvi_entity_info> all(1024);
+        const int n = shvi::world_find(kind, nullptr, 0.0f, model, all.data(), static_cast<int>(all.size()));
+        all.resize(static_cast<std::size_t>(std::clamp(n, 0, static_cast<int>(all.size()))));
+        return all;
     }
     void StartSpawnWatch(std::uint32_t kind, ModelKey model, const Vec3& pos) {
         if (watch_.active) EndWatch();
         watch_ = SpawnWatch{true, kind, model, ctx_.nowMs + 90000, ctx_.nowMs + 1000, pos, CountModelNear(kind, model, pos, 30.0f)};
-        watch_.known.resize(1024);
-        int n = shvi::world_get_all(kind, watch_.known.data(), 1024);
-        watch_.known.resize(static_cast<std::size_t>(n < 0 ? 0 : (n > 1024 ? 1024 : n)));
+        for (const shvi_entity_info& e : OfModel(kind, model)) watch_.known.push_back(e.id);
     }
     void LogNewEntities() {
         if (!watch_.active || watch_.newLogged >= 12) return;
-        std::vector<Ref> all(1024);
-        int n = shvi::world_get_all(watch_.kind, all.data(), static_cast<int>(all.size()));
-        for (int i = 0; i < n && i < static_cast<int>(all.size()); ++i) {
-            const Ref& r = all[static_cast<std::size_t>(i)];
-            if (!Valid(r)) continue;
-            bool old = false;
-            for (const Ref& k : watch_.known)
-                if (k.lo == r.lo && k.hi == r.hi) { old = true; break; }
-            if (old) continue;
-            watch_.known.push_back(r);
+        for (const shvi_entity_info& e : OfModel(watch_.kind, watch_.model)) {
+            if (std::find(watch_.known.begin(), watch_.known.end(), e.id) != watch_.known.end()) continue;
+            Ref r{};
+            if (!shvi::world_ref(watch_.kind, e, &r) || !Valid(r)) continue;
+            watch_.known.push_back(e.id);
             ModelKey mdl = ModelOf(r);
             if (mdl != watch_.model) continue;
             Vec3 at = A::GET_ENTITY_COORDS(r, true);
@@ -10448,9 +10453,8 @@ private:
         }
         if (watch_.task && (watch_.dumps < 3 || watch_.dumps % 10 == 0)) {
             DumpTask(watch_.task, "later");
-            std::vector<Ref> all(512);
             char d[96];
-            std::snprintf(d, sizeof(d), "trainer: %d entities of that kind in the world", shvi::world_get_all(watch_.kind, all.data(), 512));
+            std::snprintf(d, sizeof(d), "trainer: %d entities of that kind in the world", shvi::world_get_all(watch_.kind, nullptr, 0));
             Log(d);
         }
         ++watch_.dumps;
@@ -12511,7 +12515,8 @@ private:
             int bestKind = -1;
             ModelKey bestModel = 0;
             for (int k = 0; k < 3; ++k)
-                for (const Ref& r : Nearby(c, kinds[k], dist + 5.0f, true)) {
+                for (const Ref& r : FindRefs(kinds[k], hit, 5.0f, 64)) {
+                    if (Same(r, c.ped) || Same(r, c.veh)) continue;
                     const Vec3 e = A::GET_ENTITY_COORDS(r, true);
                     const float ex = e.x - hit.x, ey = e.y - hit.y, ez = e.z - hit.z, d = std::sqrt(ex * ex + ey * ey + ez * ez);
                     if (d < best) best = d, bestKind = k, bestModel = ModelOf(r);
@@ -13749,7 +13754,7 @@ private:
                [this](Ctx& c, Feature&) { if (!SpawnTooSoon()) SpawnObject(c, SelectedModel()); }); sf.scriptCall = true; sf.checked = kSpawnChecked; }
         { Feature& sf = Action(C::Spawn, "spawn.objectcopy", "Spawn copy of nearest object", {"GET_ENTITY_MODEL", "GET_ENTITY_COORDS", "GET_ENTITY_FORWARD_VECTOR"},
                [this](Ctx& c, Feature&) {
-                   auto v = Nearby(c, SHVI_ENTITY_OBJECT, 60.0f, true);
+                   auto v = Nearby(c, SHVI_ENTITY_OBJECT, 60.0f, true, 1);
                    if (SpawnTooSoon()) return;
                    if (!v.empty()) SpawnObject(c, ModelOf(v.front()));
                    else Log("trainer: no object to copy");
@@ -15381,8 +15386,11 @@ static const char* DismemberSet(bool on) {
     std::uint64_t shopCleanUntil_ = 0;
     void ShopNoteObjects() {
         shopBefore_.clear();
-        for (const Ref& r : Nearby(ctx_, SHVI_ENTITY_OBJECT, 30.0f, true)) shopBefore_.push_back(shvi::entity_ptr(r));
         shopAt_ = A::GET_ENTITY_COORDS(ctx_.ped, true), shopWasOpen_ = false, shopCleanUntil_ = 0;
+        const float at[3] = {shopAt_.x, shopAt_.y, shopAt_.z};
+        std::vector<shvi_entity_info> found(4096);
+        const int n = shvi::world_find(SHVI_ENTITY_OBJECT, at, 30.0f, 0, found.data(), static_cast<int>(found.size()));
+        for (int i = 0; i < n && i < static_cast<int>(found.size()); ++i) shopBefore_.push_back(found[static_cast<std::size_t>(i)].object);
     }
     std::uint64_t shopMakeupAt_ = 0;
     int shopMakeupTry_ = 0;

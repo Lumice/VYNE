@@ -11,6 +11,7 @@
 #include "games/gta6/vi_ui_adapters.h"
 #include "core/native_table.h"
 
+#include <algorithm>
 #include <unordered_map>
 #include "shvi/shvi.h"
 #include <mutex>
@@ -65,6 +66,8 @@ constexpr std::string_view kPlayerPedObj = "player_ped_object";
 constexpr std::string_view kPoolPeds = "pool_peds";
 constexpr std::string_view kPoolVehicles = "pool_vehicles";
 constexpr std::string_view kPoolObjects = "pool_objects";
+constexpr std::string_view kPoolRefs = "pool_entity_refs";
+constexpr std::string_view kEntityModel = "entity_model";
 constexpr std::string_view kVersionString = "game_version_string";
 constexpr std::string_view kStreamingFind = "streaming_find_object";
 constexpr std::string_view kStreamingModules = "streaming_modules";
@@ -196,6 +199,15 @@ std::vector<scan::Target> XboxTargets() {
                  {{"41 56 56 57 53 48 83 EC 38 C5 F8 57 C0 48 89 D6 48 89 CF C5 F8 29 44 24 20 41 83 F8 02 74 ? "
                    "41 83 F8 01 75 ? 48 89 F9 E8",
                    {}, "0x1402A6520, Xbox ts 1794606036"}},
+                 false});
+    t.push_back({target::kPoolRefs,
+                 {{"E8 ? ? ? ? 8B 15 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 89 C6 49 89 C6 48 85 C0 75 ? 48 8B 0D ? ? ? ? "
+                   "49 B8 00 00 00 00 FF FF FF FF 48 8B 41 20 3D FE FF FF 00",
+                   {Add(33), Rip()}, "qword_1498F84A0 via 0x140D3BB00, Xbox ts 1794606036"}},
+                 false});
+    t.push_back({target::kEntityModel,
+                 {{"48 8B 40 20 48 85 C0 74 ? 8B 48 5C E8 ? ? ? ? 48 85 C0 74 ? 48 8B 40 60 48 83 C4 38 C3",
+                   {Add(13), Rip()}, "0x144E929D0 via 0x140C51630, Xbox ts 1794606036"}},
                  false});
     t.push_back({target::kEcsMainWorld,
                  {{"89 C8 25 00 00 3E 00 3D 00 00 06 00 75 ? 81 E1 FF FF 01 00 0F AF 0D", {Add(23), Rip(), Add(-0x14)},
@@ -939,12 +951,50 @@ std::size_t SehLiveItems(std::uintptr_t poolGlobal, std::uintptr_t* out, std::si
         return 0;
     }
 }
-bool SehMakeRef(EntityMakeRefFn fn, std::uintptr_t obj, std::uint64_t* out) {
+// `make`: give an entity that has no reference one; else only the one it has, or 0.
+bool SehMakeRef(EntityMakeRefFn fn, std::uintptr_t obj, std::uint64_t* out, bool make) {
     __try {
-        fn(reinterpret_cast<void*>(obj), out, 2);
+        fn(reinterpret_cast<void*>(obj), out, make ? 2 : 0);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         out[0] = out[1] = 0;
+        return false;
+    }
+}
+using ArchetypeFn = void* (*)(std::uint32_t id);
+// What GET_ENTITY_COORDS and GET_ENTITY_MODEL read, without the reference they need.
+bool SehLook(std::uintptr_t obj, ArchetypeFn archetype, gta6::ecs::Vec3* at, std::uint64_t* model) {
+    namespace ecs = gta6::ecs;
+    __try {
+        ecs::PackedPosition p;
+        std::memcpy(&p, reinterpret_cast<const void*>(obj + ecs::object::kPosition), sizeof p);
+        *at = ecs::Decode(p);
+        if (model) {
+            *model = 0;
+            const std::uint64_t def = ecs::detail::Rd64(obj + ecs::object::kDefinition);
+            void* a = def ? archetype(ecs::detail::Rd32(static_cast<std::uintptr_t>(def) + ecs::object::kDefinitionArchetype)) : nullptr;
+            if (a) *model = ecs::detail::Rd64(reinterpret_cast<std::uintptr_t>(a) + ecs::object::kArchetypeModel);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+std::uint32_t SehHandleOf(std::uintptr_t poolGlobal, std::uintptr_t obj) {
+    __try {
+        auto p = *reinterpret_cast<const std::uintptr_t*>(poolGlobal);
+        return p ? gta6::ecs::PoolHandleOf(p, obj) : gta6::ecs::kNoIndex;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return gta6::ecs::kNoIndex;
+    }
+}
+// The game stops itself when it needs a reference slot and has none, so mods leave it these.
+constexpr std::uint32_t kRefsForGame = 300;
+bool SehRefsLeft(std::uintptr_t poolGlobal) {
+    __try {
+        auto p = *reinterpret_cast<const std::uintptr_t*>(poolGlobal);
+        return p && gta6::ecs::PoolHasMoreThan(p, kRefsForGame);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
@@ -1035,6 +1085,8 @@ public:
         poolPeds_ = r.Get(target::kPoolPeds);
         poolVehicles_ = r.Get(target::kPoolVehicles);
         poolObjects_ = r.Get(target::kPoolObjects);
+        poolRefs_ = r.Get(target::kPoolRefs);
+        archetype_ = reinterpret_cast<ArchetypeFn>(r.Get(target::kEntityModel));
         playerPed_ = r.Get(target::kPlayerPedObj);
         versionString_ = r.Get(target::kVersionString);
         instances_ = r.Get(target::kInstances);
@@ -1070,15 +1122,47 @@ public:
         g_vi.tick = nullptr;
     }
     int WorldGetAll(std::uint32_t kind, std::uint64_t* refs, int max) override {
-        std::uintptr_t pool = kind == 0 ? poolPeds_ : kind == 1 ? poolVehicles_ : kind == 2 ? poolObjects_ : 0;
+        const std::uintptr_t pool = PoolOf(kind);
         if (!pool || !entityMakeRef_) return -4;
         std::vector<std::uintptr_t> objs(static_cast<std::size_t>(max));
         bool ok = false;
         std::size_t live = SehLiveItems(pool, objs.data(), objs.size(), &ok);
         if (!ok) return -2;
         std::size_t n = live < objs.size() ? live : objs.size();
-        for (std::size_t i = 0; i < n; ++i) SehMakeRef(entityMakeRef_, objs[i], refs + 2 * i);
+        for (std::size_t i = 0; i < n; ++i) RefTo(objs[i], refs + 2 * i);
         return static_cast<int>(live > 0x7FFFFFFF ? 0x7FFFFFFF : live);
+    }
+    int WorldFind(std::uint32_t kind, const float* at, float radius, std::uint64_t model, shvi_entity_info* out, int max) override {
+        const std::uintptr_t pool = PoolOf(kind);
+        if (!pool || (model && !archetype_)) return -4;
+        bool ok = false;
+        std::vector<std::uintptr_t> objs(SehLiveItems(pool, nullptr, 0, &ok) + 64);
+        const std::size_t live = ok ? SehLiveItems(pool, objs.data(), objs.size(), &ok) : 0;
+        if (!ok) return -2;
+        objs.resize(std::min(live, objs.size()));
+        std::vector<shvi_entity_info> found;
+        for (const std::uintptr_t obj : objs) {
+            gta6::ecs::Vec3 pos{};
+            std::uint64_t is = 0;
+            if (!SehLook(obj, archetype_, &pos, model ? &is : nullptr) || is != model) continue;
+            float d2 = 0;
+            if (at) {
+                const float x = pos.x - at[0], y = pos.y - at[1], z = pos.z - at[2];
+                d2 = x * x + y * y + z * z;
+                if (!(d2 <= radius * radius)) continue;
+            }
+            found.push_back({reinterpret_cast<void*>(obj), SehHandleOf(pool, obj), d2});
+        }
+        std::stable_sort(found.begin(), found.end(),
+                         [](const shvi_entity_info& a, const shvi_entity_info& b) { return a.distance2 < b.distance2; });
+        std::copy_n(found.begin(), std::min(found.size(), static_cast<std::size_t>(max)), out);
+        return static_cast<int>(found.size());
+    }
+    bool WorldRef(std::uint32_t kind, const shvi_entity_info& e, std::uint64_t* ref) override {
+        ref[0] = ref[1] = 0;
+        const std::uintptr_t pool = PoolOf(kind), obj = reinterpret_cast<std::uintptr_t>(e.object);
+        if (!pool || !entityMakeRef_ || !obj || SehHandleOf(pool, obj) != e.id) return false;
+        return RefTo(obj, ref);
     }
     Readiness GameReady() override {
         if (versionString_ && !versionLogged_) {
@@ -1354,7 +1438,24 @@ private:
     std::uintptr_t scriptMgrUpdate_ = 0;
     std::uintptr_t modeGlobal_ = 0;
     EntityResolveFn entityResolve_ = nullptr;
+    std::uintptr_t PoolOf(std::uint32_t kind) const {
+        return kind == 0 ? poolPeds_ : kind == 1 ? poolVehicles_ : kind == 2 ? poolObjects_ : 0;
+    }
+    bool RefTo(std::uintptr_t obj, std::uint64_t* ref) {
+        if (!SehMakeRef(entityMakeRef_, obj, ref, false)) return false;
+        if (ref[0]) return true;
+        if (poolRefs_ && !SehRefsLeft(poolRefs_)) {
+            if (!refsLowLogged_) SHVI_LOG("gta6: the game has few entity references left: no new ones for mods until it has more");
+            refsLowLogged_ = true;
+            return false;
+        }
+        return SehMakeRef(entityMakeRef_, obj, ref, true) && ref[0];
+    }
+
     EntityMakeRefFn entityMakeRef_ = nullptr;
+    ArchetypeFn archetype_ = nullptr;
+    std::uintptr_t poolRefs_ = 0;
+    bool refsLowLogged_ = false;
     std::uintptr_t poolPeds_ = 0;
     std::uintptr_t poolVehicles_ = 0;
     std::uintptr_t poolObjects_ = 0;

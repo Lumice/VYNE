@@ -66,6 +66,7 @@ inline std::uintptr_t PoolAt(std::uintptr_t p, std::uint32_t handle) {
 
 inline std::uint32_t PoolCapacity(std::uintptr_t p) { return detail::Rd32(p + pool::kCapacity); }
 inline std::uint32_t PoolCount(std::uintptr_t p) { return detail::Rd32(p + pool::kCount); }
+inline bool PoolHasMoreThan(std::uintptr_t p, std::uint32_t slots) { return PoolCount(p) + std::uint64_t{slots} < PoolCapacity(p); }
 
 inline std::size_t LiveItems(std::uintptr_t p, std::uintptr_t* out, std::size_t max) {
     using namespace detail;
@@ -132,6 +133,9 @@ inline constexpr std::uint32_t k14 = 14;
 }
 
 namespace object {
+inline constexpr std::size_t kDefinition = 0x20;
+inline constexpr std::size_t kDefinitionArchetype = 0x5C;
+inline constexpr std::size_t kArchetypeModel = 0x60;
 inline constexpr std::size_t kType = 0x30;
 inline constexpr std::size_t kTransform = 0x38;
 inline constexpr std::size_t kMatrix = 0x40;
