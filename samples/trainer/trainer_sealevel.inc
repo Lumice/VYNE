@@ -66,22 +66,55 @@ void SeaLight(bool on) {
     const float spot[4] = {seaMap_[0] * 1e-4f, seaMap_[1] * 1e-4f, 0.4326171875f, 0.5326704545f};
     const bool ours = seaLit_ && !std::memcmp(now, spot, 16);
     if (!on) {
+        wardhook::seaDepth.store(false);
         if (ours) SeaPut(reinterpret_cast<void*>(at), seaMap_, 16), Log("trainer: sea level: the water light map is the game's own again");
         seaLit_ = false;
         return;
     }
-    if (ours) return;
+    if (ours) {
+        if (wardhook::seaDepthInstall && wardhook::seaDepthInstall()) wardhook::seaDepth.store(true, std::memory_order_release);
+        return;
+    }
     if (!(now[0] > 1e-5f && now[0] < 1e-3f && now[1] < -1e-6f && now[1] > -1e-3f && now[2] > 0.0f && now[2] < 1.0f && now[3] > 0.0f && now[3] < 1.0f)) return;
     std::memcpy(seaMap_, now, 16);
+    wardhook::seaSpotX.store((0.4326171875f - now[2]) / now[0]), wardhook::seaSpotY.store((0.5326704545f - now[3]) / now[1]);
     const float want[4] = {now[0] * 1e-4f, now[1] * 1e-4f, spot[2], spot[3]};
     if (!SeaPut(reinterpret_cast<void*>(at), want, 16)) return;
     if (!seaLit_) Log("trainer: sea level: flooded land is lit like the sea now");
     seaLit_ = true;
 }
+#include "trainer_seaown.inc"
+static bool SeaOwn(const Vec3& p, float* x, float* y) {
+    const int c = static_cast<int>(std::floor((p.x + 13312.0f) / 256.0f)), r = static_cast<int>(std::floor((24576.0f - p.y) / 256.0f));
+    if (c < 0 || r < 0 || c >= kOwnW || r >= kOwnH) return false;
+    const int bit = r * kOwnW + c;
+    const auto hex = [](char h) { return h <= '9' ? h - '0' : h - 'A' + 10; };
+    if (!(((hex(kOwnWater[bit / 8 * 2]) << 4 | hex(kOwnWater[bit / 8 * 2 + 1])) >> (bit % 8)) & 1)) return false;
+    *x = -13312.0f + (static_cast<float>(c) + 0.5f) * 256.0f, *y = 24576.0f - (static_cast<float>(r) + 0.5f) * 256.0f;
+    return true;
+}
+std::uint64_t seaOwnAt_ = 0;
+bool seaOwn_ = false;
 void SeaTick() {
     const std::uint64_t now = GetTickCount64();
     const float dt = std::min(0.1f, static_cast<float>(now - seaAt_) / 1000.0f);
     seaAt_ = now;
+    const Feature* clear = Find("sea.clear");
+    if (now >= seaOwnAt_ && Valid(ctx_.ped)) {
+        seaOwnAt_ = now + 1000;
+        if (!wardhook::seaLandMaps.load()) {
+            char v[128] = {};
+            const DWORD n = GetEnvironmentVariableA("LARP_STREAMS_SERVED", v, sizeof(v));
+            if (n && n < sizeof(v) && std::strstr(v, "textures.rpf@190464128") && std::strstr(v, "textures.rpf@190652544")) wardhook::seaLandMaps.store(true), Log("trainer: clear water: the filled-in maps are in: every biome keeps its own water");
+        }
+        float x = 0, y = 0;
+        const bool own = SeaOwn(A::GET_ENTITY_COORDS(ctx_.ped, true), &x, &y);
+        if (own != seaOwn_ && !wardhook::seaLandMaps.load()) Log(own ? "trainer: clear water: here the water has its own colour, kept" : "trainer: clear water: no water colour here, lagoon");
+        seaOwn_ = own;
+        wardhook::seaTintX.store(own ? x : -5328.0f), wardhook::seaTintY.store(own ? y : -240.0f);
+    }
+    const bool blue = seaWet_ || (clear && clear->on && !seaOwn_ && !wardhook::seaLandMaps.load());
+    if (blue != wardhook::seaClear.load() && mny::Base() && (!blue || (wardhook::seaClearInstall && wardhook::seaClearInstall()))) wardhook::seaClear.store(blue, std::memory_order_release);
     const Feature* lv = Find("sea.level");
     if (!lv || (lv->f == 0 && seaNow_ == 0 && !seaMine_)) return;
     const Feature* sp = Find("sea.speed"); const Feature* land = Find("sea.land");

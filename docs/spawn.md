@@ -1,6 +1,6 @@
 # Spawn
 
-**On this page:** [Vehicles](#vehicles) · [Peds](#peds) · [Story characters](#story-characters) · [Place objects](#place-objects) · [More](#more)
+**On this page:** [Vehicles](#vehicles) · [Peds](#peds) · [Items](#items) · [Story characters](#story-characters) · [Place objects](#place-objects) · [More](#more)
 
 ## Vehicles
 
@@ -20,6 +20,10 @@
 - **Spawn copy of me**
 - **Spawned peds behave**: Walk around like normal people, Wander around this spot, Stand still
 - **Ped browser**: F6
+
+## Items
+
+The same page as [Player > Items + Money](player.md#items--money).
 
 ## Story characters
 
@@ -54,4 +58,4 @@
 
 ---
 
-[← Vehicle](vehicle.md) · [All pages](README.md) · [Teleport →](teleport.md)
+[← Teleport](teleport.md) · [All pages](README.md) · [World →](world.md)

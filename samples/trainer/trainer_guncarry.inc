@@ -591,7 +591,7 @@ void GcHover() {
     vicat::SnapRead(&gcPickGun_, oe + 0x28 + at * 0x28ull + 0x1C, 4);
 }
 std::uint64_t gcClosedAt_ = 0;
-bool gcSeen_ = false, gcLate_ = false;
+bool gcSeen_ = false, gcLate_ = false, gcFromLate_ = false;
 bool GcMayForce() { const Feature* sa = Find("player.safearms"); return (sa && sa->on) || !IsFists(ctx_.ped, SvInHand()); }
 void GcLateRead() {
     unsigned long long h = 0, l = 0, arr = 0, own = 0, oe = 0; int slot = -1, n = 0, cnt = 0, found = -1, many = 0; unsigned oh[2] = {};
@@ -606,7 +606,7 @@ void GcLateRead() {
     }
     if (many != 1) return;
     vicat::SnapRead(gcPick_, oe + 0x28 + found * 0x28ull + 8, 16), vicat::SnapRead(&gcPickGun_, oe + 0x28 + found * 0x28ull + 0x1C, 4);
-    gcPickSlot_ = slot, gcPickUsed_ = false;
+    gcPickSlot_ = slot, gcPickUsed_ = false, gcFromLate_ = true;
     Log("trainer: gun draw: first wheel, its slot was read after closing");
 }
 bool GcPull(const unsigned long long id[2], std::uint64_t now) {
@@ -640,7 +640,7 @@ bool GcDraw(std::uint64_t now) {
         gcPickUsed_ = true;
         char l[170]; std::snprintf(l, sizeof(l), "trainer: gun draw: the game asked for nothing; you were on slot %d (%08X): %s", gcPickSlot_, static_cast<unsigned>(gcPickGun_), none ? "empty" : !me ? "its gun is not on you" : SvPl(*me) == 0 ? "its gun is in the hand already" : "drawing its gun"); Log(l);
         if (me && SvPl(*me) != 0) wardhook::drawLo.store(gcPick_[0]), wardhook::drawHi.store(gcPick_[1]), wardhook::drawAt.store(gcShutAt_);
-        else if (!none && !me && GcPull(gcPick_, now)) return true;
+        else if (!none && !me && !gcFromLate_ && GcPull(gcPick_, now)) return true;
         if (me && SvPl(*me) != 0) { ++gcDrawTries_, gcDrawNext_ = now + 400, gcTakeUntil_ = now + 1500; GcHold(reinterpret_cast<const unsigned char*>(gcPick_), false); return true; }
     }
     if (!gcShutAt_ || at + 30 < gcShutAt_) return false;
@@ -724,8 +724,17 @@ struct GcCost {
         if (ms > 3.0 && said < 80) { ++said; char l[110]; std::snprintf(l, sizeof(l), "trainer: gun screen: slow: %s took %.1f ms", what, ms); Log(l); }
     }
 };
+void GcEmptySlot(bool on) {
+    static bool was = false;
+    static int said = 0;
+    if (!on && !was) return;
+    const int rc = vicat::GunEmptySlot(on);
+    was = on;
+    if (rc != 0 && said < 8) { ++said; Log(std::string("trainer: gun screen: empty slot for the last long gun: ") + (rc == 1 ? on ? "on" : "off" : rc == -1 ? "the game's script is not there" : "not changed, the script's code differs")); }
+}
 std::uint64_t gcPressAt_ = 0;
 void GcAsk(bool close, std::uint64_t now) {
+    if (!close) GcEmptySlot(true);
     if (!close) gcTakeUntil_ = 0;
     else { GcCost cost("reading your guns (closing)"); gcBodyShut_ = GcGunsOn(); }
     if (!close) gcShutAt_ = 0; else if (!gcShutAt_) gcShutAt_ = now, gcDrawTries_ = 0, gcDrawNext_ = 0;
@@ -804,6 +813,7 @@ const char* GcMenuUp(std::uint64_t now) {
     else if (o != gcOpens_) gcOpens_ = o, gcOpensAt_ = now, ++gcOpensRun_;
     else if (now > gcOpensAt_ + 300) gcOpensRun_ = 0;
     if (gcOwnMenu_) return "VYNE menu";
+    if (wardhook::gunShop.load()) return "gun shop";
     if (ncOn_ && (mny::ReadPad().buttons & 0x100)) return "fly mode";
     if (gcOpensRun_ >= 2) return "shop screen";
     if (Valid(ShownCopy())) return "wardrobe or barber";
@@ -813,6 +823,7 @@ const char* GcMenuUp(std::uint64_t now) {
     return nullptr;
 }
 void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
+    if (!GcSwapOn()) GcEmptySlot(false);
     static const std::uint32_t kWheel = HashName32("INPUT_OPEN_WHEEL_MENU");
     if (gcScan_ || (GcSwapOn() && (!gcScreen_ || !gcPlain_ || (GcScreenState() & 0x80000000u)))) GcFind();
     const unsigned st = GcScreenState();
@@ -832,7 +843,7 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
             gcBoth_ = true, gcCloseAt_ = 0, ++gcBad_[ctx_.inVehicle ? 1 : 0];
             Log("trainer: gun screen: the plain wheel came up on top, closing the swap wheel");
         }
-        if (wheel && (st & 4) && !(st & 2)) { GcHover(), gcPickUsed_ = false; if (gcPickSlot_ >= 0) gcSeen_ = true; }
+        if (wheel && (st & 4) && !(st & 2)) { GcHover(), gcPickUsed_ = false, gcFromLate_ = false; if (gcPickSlot_ >= 0) gcSeen_ = true; }
         const bool letGo = !wheel && now >= gcDownAt_ + 100;
         const bool dead = A::IS_ENTITY_DEAD(ctx_.ped);
         if ((letGo || gcBoth_ || dead) && now >= gcCloseAt_ && !(st & 2)) {
@@ -909,7 +920,7 @@ void FaTick() {
     const std::uint64_t now = GetTickCount64();
     const Feature* f = Find("weapon.fullauto");
     const bool mouse = mny::Key(VK_LBUTTON);
-    const bool held = f && f->on && Valid(ctx_.ped) && !gcUp_ && (mouse || mny::FireHeld(mny::ReadPad())) && !GcMenuUp(now) && HoldingGun();
+    const bool held = f && f->on && !flameGun_ && Valid(ctx_.ped) && !gcUp_ && (mouse || mny::FireHeld(mny::ReadPad())) && !GcMenuUp(now) && HoldingGun();
     std::uint32_t gun = 0;
     if (held) A::GET_CURRENT_PED_WEAPON(ctx_.ped, reinterpret_cast<std::uint64_t>(&gun), 0, true);
     if (!held || !gun) {
@@ -918,7 +929,7 @@ void FaTick() {
             ++said;
             Log("trainer: full auto: held " + std::to_string(now - faHeld_) + " ms, shots seen on " + std::to_string(faShots_) + " frames");
         }
-        wardhook::fireUp.store(0);
+        if (faHeld_) wardhook::fireUp.store(0);
         faHeld_ = faFirst_ = faLast_ = faPressAt_ = 0, faShots_ = 0, faUp_ = faPosted_ = false;
         return;
     }
@@ -950,11 +961,91 @@ void FaTick() {
     static const std::uint32_t kFire[] = {HashName32("INPUT_ATTACK"), HashName32("INPUT_VEH_ATTACK"), HashName32("INPUT_VEH_PASSENGER_ATTACK"), HashName32("INPUT_VEH_CAR_ATTACK")};
     for (int k = 0; k < (ctx_.inVehicle ? 4 : 1); ++k) A::SET_CONTROL_VALUE_NEXT_FRAME(0, kFire[k], faUp_ ? 0.0f : 1.0f);
 }
+std::uint64_t ftHeld_ = 0, ftThrow_ = 0, ftNext_ = 0, ftLast_ = 0;
+int ftOut_ = 0, ftAmmo_ = -1, ftN_ = 0, ftMs_ = 0, ftAsked_ = 0, ftWait_ = 0, ftSeen_ = 0;
+bool ftPosted_ = false, ftShot_ = false, ftBlock_ = false, ftBad_ = false, ftQuick_ = false;
+static bool FtUp(std::uint64_t held) { return held >= 250 && (held - 250) % 200 < 100; }   // a short press stays one normal throw
+static int FtGap(float slider) { return std::clamp(static_cast<int>(450.0f / mny::FastTimes(slider)), 60, 450); }   // ms between two throws while held; the first one is at once
+void FtInstant(std::uint64_t now, std::uint32_t gun, std::uint32_t type, int have, bool freeAmmo) {
+    const int made = throwhook::made.load();
+    if (made != ftSeen_) ftWait_ = std::max(0, ftWait_ - (made - ftSeen_)), ftSeen_ = made;
+    if (ftWait_ >= 6) {
+        if (now < ftLast_ + 1500) return;
+        if (!made) {
+            ftBad_ = true;
+            if (!freeAmmo) A::SET_PED_AMMO_BY_TYPE(ctx_.ped, type, have + ftWait_, 0);
+            Log("trainer: instant throwing: nothing arrived after 6 tries, back to throwing by hand");
+            return;
+        }
+        ftWait_ = 0;
+    }
+    if (now < ftNext_) return;
+    const Vec3 cam = A::GET_GAMEPLAY_CAM_COORD(), d = AimDir(), me = A::GET_ENTITY_COORDS(ctx_.ped, true);
+    const float ahead = std::max(0.0f, (me.x - cam.x) * d.x + (me.y - cam.y) * d.y + (me.z - cam.z) * d.z) + 1.0f;   // clear of you
+    const Vec3 from = V(cam.x + d.x * ahead, cam.y + d.y * ahead, cam.z + d.z * ahead), to = V(cam.x + d.x * 120.0f, cam.y + d.y * 120.0f, cam.z + d.z * 120.0f + 6.0f);
+    throwhook::ped.store(reinterpret_cast<unsigned long long>(shvi::entity_ptr(ctx_.ped)));
+    throwhook::now.store(GetCurrentThreadId());
+    A::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, to, 35, true, gun, ctx_.ped, false, -1.0f, true);
+    throwhook::now.store(0);
+    ++ftAsked_, ++ftWait_, ftLast_ = now, ftNext_ = now + FtGap(Find("weapon.rapidspeed")->f);
+    if (!freeAmmo) A::SET_PED_AMMO_BY_TYPE(ctx_.ped, type, have - 1, 0);
+}
+void FtTick() {
+    const std::uint64_t now = GetTickCount64();
+    const bool fast = FeatOnId("weapon.rapid"), full = FeatOnId("weapon.fullauto");
+    const bool mouse = mny::Key(VK_LBUTTON), button = mouse || mny::FireHeld(mny::ReadPad());
+    std::uint32_t gun = 0;
+    bool can = (fast || full) && Valid(ctx_.ped) && !ctx_.inVehicle && !gcUp_ && !food_.on && !GcMenuUp(now) && !A::IS_ENTITY_DEAD(ctx_.ped) && exists_("GET_WEAPONTYPE_GROUP");
+    if (can) {
+        A::GET_CURRENT_PED_WEAPON(ctx_.ped, reinterpret_cast<std::uint64_t>(&gun), 0, true);
+        can = gun && A::GET_WEAPONTYPE_GROUP(gun) == 0x5C4C5883u;
+    }
+    const std::uint32_t type = can ? A::GET_PED_AMMO_TYPE_FROM_WEAPON(ctx_.ped, gun) : 0;
+    const int have = type ? A::GET_PED_AMMO_BY_TYPE(ctx_.ped, type) : 0;
+    const bool freeAmmo = FeatOnId("weapon.infclip") || FeatOnId("weapon.autorefill");
+    const bool quick = can && fast && !ftBad_ && have > 1 && throwhook::ready.load() && exists_("SHOOT_SINGLE_BULLET_BETWEEN_COORDS") && !A::IS_PED_RAGDOLL(ctx_.ped);   // the last one is thrown by hand
+    static const std::uint32_t kFire = HashName32("INPUT_ATTACK");
+    if (quick) {   // the game does not see the button, so the arm never starts
+        A::DISABLE_CONTROL_ACTION(0, kFire, true);
+        if (wardhook::fireHook.load()) wardhook::fireUp.store(now + 150);
+        ftBlock_ = true;
+    } else if (ftBlock_) ftBlock_ = false, wardhook::fireUp.store(0);
+    if (!can || !button) {
+        if (ftHeld_) {
+            if (!ftBlock_) wardhook::fireUp.store(0);
+            char b[150];
+            if (ftAsked_) std::snprintf(b, sizeof(b), "trainer: instant throwing: %d asked in %d ms, %d arrived since the start", ftAsked_, static_cast<int>(now - ftHeld_), throwhook::made.load()), Log(b);
+            else if (now - ftHeld_ > 700) std::snprintf(b, sizeof(b), "trainer: throwing by hand: %d throws in %d ms; between throws %d ms (%d)", ftOut_, static_cast<int>(now - ftHeld_), ftN_ ? ftMs_ / ftN_ : 0, ftN_), Log(b);
+        }
+        ftHeld_ = ftThrow_ = 0, ftOut_ = ftAsked_ = 0, ftAmmo_ = -1, ftPosted_ = ftShot_ = false;
+        return;
+    }
+    if (quick) {
+        if (!ftHeld_ || !ftQuick_) { ftHeld_ = ftHeld_ ? ftHeld_ : now, ftQuick_ = true; if (mouse && wardhook::fireHook.load()) PostMessageW(GetForegroundWindow(), WM_LBUTTONUP, 0, 0); }
+        FtInstant(now, gun, type, have, freeAmmo);
+        return;
+    }
+    if (ftQuick_ || !ftHeld_) ftQuick_ = false, ftHeld_ = now;
+    const bool shot = A::IS_PED_SHOOTING(ctx_.ped);
+    if (((ftAmmo_ >= 0 && have < ftAmmo_) || (shot && !ftShot_)) && now > ftThrow_ + 200) {
+        if (ftThrow_ && now - ftThrow_ < 3000) ++ftN_, ftMs_ += static_cast<int>(now - ftThrow_);
+        ++ftOut_, ftThrow_ = now;
+    }
+    ftAmmo_ = have, ftShot_ = shot;
+    if (now - ftHeld_ < 250) return;
+    const bool up = FtUp(now - ftHeld_);
+    if (mouse && wardhook::fireHook.load()) {
+        if (!ftPosted_) ftPosted_ = true, PostMessageW(GetForegroundWindow(), WM_LBUTTONUP, 0, 0);
+        wardhook::fireUp.store(up ? now + 150 : 0);
+        return;
+    }
+    A::SET_CONTROL_VALUE_NEXT_FRAME(0, kFire, up ? 0.0f : 1.0f);
+}
 float fbDue_ = 0.0f; std::uint64_t fbLast_ = 0, fbHeld_ = 0; bool fbShot_ = false; int fbReal_ = 0, fbExtra_ = 0;
 void FbTick() {
     const std::uint64_t now = GetTickCount64();
     const Feature* on = Find("weapon.rapid");
-    const bool held = on && on->on && Valid(ctx_.ped) && !ctx_.inVehicle && !gcUp_ && (mny::Key(VK_LBUTTON) || mny::FireHeld(mny::ReadPad())) && !GcMenuUp(now) && HoldingGun() && !A::IS_ENTITY_DEAD(ctx_.ped);
+    const bool held = on && on->on && !flameGun_ && Valid(ctx_.ped) && !ctx_.inVehicle && !gcUp_ && (mny::Key(VK_LBUTTON) || mny::FireHeld(mny::ReadPad())) && !GcMenuUp(now) && HoldingGun() && !A::IS_ENTITY_DEAD(ctx_.ped);
     if (!held) {
         static int said = 0;
         if (fbHeld_ && now - fbHeld_ > 700 && fbReal_ && said < 40) { ++said; char b[130]; std::snprintf(b, sizeof(b), "trainer: fast shooting: held %d ms, the hand fired %d, extra bullets %d", static_cast<int>(now - fbHeld_), fbReal_, fbExtra_); Log(b); }
@@ -1353,6 +1444,36 @@ void NcTick() {
     if (ncSince_ && now - ncSince_ > 3000) ncSince_ = ncTold_ ? 0 : now, Log("trainer: fly mode: 3 seconds in the air without trouble");
 }
 Ref tkLaunch_{}; std::uint64_t tkQuiet_ = 0, tkLaunchTo_ = 0, tkCalm_ = 0; Vec3 tkLaunchDir_{};
+int TkHelmetOff(const Ref& who, bool say) {
+    static const unsigned char kComp[] = {0x89, 0xc8, 0x25, 0x00, 0x00, 0x3e, 0x00, 0x3d, 0x00, 0x00, 0x06, 0x00, 0x75, 0x34, 0x81, 0xe1, 0xff, 0xff, 0x01, 0x00, 0x0f, 0xaf};
+    static const auto comp = reinterpret_cast<unsigned long long (*)(unsigned)>(vicat::GameAt(0x050A16E0, kComp, sizeof(kComp)));
+    static const bool can = exists_("_0xD91AA37E72B91618") && exists_("_GET_PERSCHAR_PED_INDEX");
+    if (!comp || !can || !Valid(who) || !A::DOES_ENTITY_EXIST(who)) return 0;
+    for (const std::uint32_t name : {0x072B3FF4u, 0xD058819Fu}) {
+        const std::uint64_t* r = RawNative("_0xCFF4391AEED220A9", {name});
+        const Ref pc{r[0], r[1]};
+        if (Valid(pc) && Same(A::_GET_PERSCHAR_PED_INDEX(pc), who)) return 0;
+    }
+    unsigned id = 0, count = 0;
+    const unsigned long long ped = mny::Ptr(who);
+    if (!ped || !vicat::QuietRead(&id, ped + 0x9C, 4)) return 0;
+    const unsigned long long worn = comp(id);
+    if (!worn || !vicat::QuietRead(&count, worn + 0x160, 4) || count > 96) return 0;
+    std::vector<unsigned> off;
+    std::string kinds;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned long long page = 0, at = 0;
+        unsigned piece[4] = {};
+        if (!vicat::QuietRead(&page, worn + 0x168 + i / 3 * 8ull, 8) || !page || !vicat::QuietRead(&at, page + i % 3 * 40ull + 8, 8) || !at || !vicat::QuietRead(piece, at, 16)) continue;
+        if (piece[3] == 0x119F1244u || piece[3] == 0xC2670CD3u) off.push_back(piece[0]);
+        char k[12];
+        std::snprintf(k, sizeof(k), " %08X", piece[3]);
+        if (kinds.size() < 300) kinds += k;
+    }
+    for (unsigned item : off) RawNative("_0xD91AA37E72B91618", {who.lo, who.hi, item});
+    if (tkSaid_ < 60 && (say || !off.empty())) ++tkSaid_, Log("trainer: telekinesis: helmets taken off: " + std::to_string(off.size()) + ", wearing" + kinds);
+    return static_cast<int>(off.size());
+}
 void TkTick() {
     const std::uint64_t now = GetTickCount64();
     if (Valid(tkLaunch_)) {
@@ -1425,6 +1546,7 @@ void TkTick() {
             tkHeld_ = best, tkGrab_ = now, tkCry_ = now + 150, tkCries_ = 0, tkLimp_ = 0, tkArmSaid_ = false;
             tkDist_ = std::clamp(std::sqrt(Dist2(A::GET_ENTITY_COORDS(best, true), me)), 3.0f, 14.0f);
             if (tkSaid_ < 60) { ++tkSaid_; char b[100]; std::snprintf(b, sizeof(b), "trainer: telekinesis: picked up a person %.1f m away", tkDist_); Log(b); }
+            TkHelmetOff(best, true);
             TkPanic(best, false);
         }
     }
@@ -1451,6 +1573,7 @@ void TkTick() {
             return;
         }
         tkPop_ = tkHeld_, tkPopAt_ = now + 600, tkHeld_ = Ref{}, tkRest_ = now + 800;
+        TkHelmetOff(tkPop_, false);
         TkBurst(tkPop_), tkMore_ = 2;
         TkPanic(tkPop_, true);
         return;

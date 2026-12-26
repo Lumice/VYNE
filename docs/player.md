@@ -1,13 +1,6 @@
 # Player
 
-**On this page:** [Turn into a ped](#turn-into-a-ped) · [Player Mods](#player-mods) · [Money](#money) · [No restrictions](#no-restrictions) · [Movement](#movement) · [Character](#character) · [Wanted level](#wanted-level) · [Moves and reactions](#moves-and-reactions) · [Avatar editor](#avatar-editor) · [Items](#items) · [Animations](#animations) · [Size and visibility](#size-and-visibility) · [Player stats](#player-stats) · [Facial expressions](#facial-expressions)
-
-## Turn into a ped
-
-- **Become Jason**
-- **Become Lucia**
-- **Search**: type a name and the list follows
-- **Back to yourself**
+**On this page:** [Player Mods](#player-mods) · [Player Stats](#player-stats) · [No Restrictions](#no-restrictions) · [Avatar Editor](#avatar-editor) · [Change character](#change-character) · [Animations](#animations) · [Items + Money](#items--money) · [Wanted level](#wanted-level)
 
 ## Player Mods
 
@@ -33,54 +26,43 @@
 - **Put out fire on player**
 - **Suicide**
 
-## Money
-
-- **Cash amount**: in dollars (100 to 1000000)
-- **Give cash: amount above**
-
-## No restrictions
-
-- **Allow stealing cars near safehouses**: unlocks cars within 15 m
-- **Allow weapons anywhere**: safehouses, before the story gives them
-- **Shoot anyone**: story characters and allies too; only you stay safe
-
-## Movement
+### Movement
 
 - **Super run**: sprint
 - **Super swim**: sprint in water
 - **No collision**
 
-## Character
+## Player Stats
 
-- **Play as**: the story characters and other named people
-- **Become a ped**: pick any character or animal from the list
-- **Animals can attack**: attack button
-- **Accuracy**: 0 to 100
-- **Possessed**: you, as you look now
-- **Possessed: the ritual's screen effect**
+- **Criminal profile swapper: Jason**: 1/4 Psycho, 2/4 Violent, 3/4 Hardened, 4/4 Professional, Irredeemable (stage: the row below)
+- **Criminal profile swapper: Lucia**: 1/4 Psycho, 2/4 Violent, 3/4 Hardened, 4/4 Professional, Irredeemable (stage: the row below)
+- **Irredeemable stage**: 1 warning ... 2 irredeemable ... 5 (1 to 5)
+- **Show the irredeemable stage the game has now**
+- **Relationship level**: Jason & Lucia: 1/4 Running on Empty, 2/4 Not So Hot, 3/4 Crazy in Love, 4/4 Hot Together
+- **Jason and Lucia relationship**: 0 to 100
+- **Show my stats**
+- **Hours since you slept**: 28 = tired (0 to 72)
+- **Hours since you ate**: 48 = hungry (0 to 96)
+- **Fully rested and fed**
+- **Weight level**: 0 to 5
+- **Strength level**: 0 to 5
+- **Cardio level**: 0 to 5
+- **Focus level**: 0 to 5
+- **Stamina now**: 1 = full (0 to 1)
+- **Stamina use speed**: 0 = never drops (0 to 5)
+- **Stamina refill speed**: 0 to 10
+- **Health refill speed**: 0 to 10
+- **Drunk amount**: 0 to 1
+- **Clothes dirt**: 0 to 1
+- **Wash yourself**
 
-## Wanted level
+## No Restrictions
 
-- **Clear wanted level and police**
-- **Remove heat level**: red police
-- **Keep heat off**
-- **Never wanted: police ignore crimes**
-- **Set wanted level**: up to 6 stars (0 to 6)
-- **Max wanted level**: 0 to 6
-- **Everyone ignores player**
-- **Police ignore player**
+- **Allow stealing cars near safehouses**: unlocks cars within 15 m
+- **Allow weapons anywhere**: safehouses, before the story gives them
+- **Shoot anyone**: story characters and allies too; only you stay safe
 
-## Moves and reactions
-
-- **Walk style**: up to 40 styles (0 to 40)
-- **Drunk walk**: stagger side to side while walking
-- **Super punch**: bare hands: punches launch people and cars
-- **Fall over**: ragdoll
-- **No hit reactions**: no flinching or stumbling when hit
-- **Stealth shield**: cameras and witnesses do not report you
-- **Do what this spot offers**: sit, lean, smoke... within 35 m
-
-## Avatar editor
+## Avatar Editor
 
 - **Wardrobe**
 - **Unlocked All Wardrobe**
@@ -92,6 +74,13 @@
 - **Take body hair off**
 - **Sweat**: 0 to 100
 - **Close game menus**: if a screen is stuck
+
+### Size and visibility
+
+- **Height**: in centimetres, 180 is normal (120 to 240)
+- **Size**: 1 = normal, 0.35 tiny, 3 giant (0.35 to 3)
+- **Invisible**
+- **Opacity**: 0 to 255
 
 ### Hair & colours (live)
 
@@ -133,12 +122,21 @@ Every one of these is its own slider.
 - **Apply that whole body**
 - **Take off the character's own body first**
 
-## Items
+## Change character
 
-- **Items**: 241 items to pick from: medical, tools and more
-- **Items: search**: type a word
-- **Items: how many**: 1 to 99
-- **Items: give it to me**
+- **Become Jason**
+- **Become Lucia**
+- **Search**: type a name and the list follows
+- **Back to yourself**
+
+### Character
+
+- **Play as**: the story characters and other named people
+- **Become a ped**: pick any character or animal from the list
+- **Animals can attack**: attack button
+- **Accuracy**: 0 to 100
+- **Possessed**: you, as you look now
+- **Possessed: the ritual's screen effect**
 
 ## Animations
 
@@ -155,42 +153,74 @@ Every one of these is its own slider.
 - **Scenes: search this kind**: type a word
 - **Scenes: stop**
 
-## Size and visibility
+### Moves and reactions
 
-- **Height**: in centimetres, 180 is normal (120 to 240)
-- **Size**: 1 = normal, 0.35 tiny, 3 giant (0.35 to 3)
-- **Invisible**
-- **Opacity**: 0 to 255
+- **Walk style**: up to 40 styles (0 to 40)
+- **Drunk walk**: stagger side to side while walking
+- **Super punch**: bare hands: punches launch people and cars
+- **Fall over**: ragdoll
+- **No hit reactions**: no flinching or stumbling when hit
+- **Stealth shield**: cameras and witnesses do not report you
+- **Do what this spot offers**: sit, lean, smoke... within 35 m
 
-## Player stats
-
-- **Criminal profile swapper: Jason**: 1/4 Psycho, 2/4 Violent, 3/4 Hardened, 4/4 Professional, Irredeemable (stage: the row below)
-- **Criminal profile swapper: Lucia**: 1/4 Psycho, 2/4 Violent, 3/4 Hardened, 4/4 Professional, Irredeemable (stage: the row below)
-- **Irredeemable stage**: 1 warning ... 2 irredeemable ... 5 (1 to 5)
-- **Show the irredeemable stage the game has now**
-- **Relationship level**: Jason & Lucia: 1/4 Running on Empty, 2/4 Not So Hot, 3/4 Crazy in Love, 4/4 Hot Together
-- **Jason and Lucia relationship**: 0 to 100
-- **Show my stats**
-- **Hours since you slept**: 28 = tired (0 to 72)
-- **Hours since you ate**: 48 = hungry (0 to 96)
-- **Fully rested and fed**
-- **Weight level**: 0 to 5
-- **Strength level**: 0 to 5
-- **Cardio level**: 0 to 5
-- **Focus level**: 0 to 5
-- **Stamina now**: 1 = full (0 to 1)
-- **Stamina use speed**: 0 = never drops (0 to 5)
-- **Stamina refill speed**: 0 to 10
-- **Health refill speed**: 0 to 10
-- **Drunk amount**: 0 to 1
-- **Clothes dirt**: 0 to 1
-- **Wash yourself**
-
-## Facial expressions
+### Facial expressions
 
 - **Expression**: 11 faces such as happy, angry and stressed; some may do nothing
 - **Normal face**
 
+## Items + Money
+
+Everything you can carry, by kind. **Left / Right** on a row picks how many, up to 9999, and **Enter** gives it to you. A row says how many you already have, like "Have x5".
+
+- **Search all items**: type a name and the list follows
+- **Remove Current Item**: takes away what you are holding
+- **Eat or drink it**: a bite or a sip of what is in your hand. In the game: click, or R2 on a controller
+- **Remove stash bag**: takes the stash bag off you, with everything in it. It asks first when something is in it
+- **Cash amount**: in dollars (100 to 1000000)
+- **Give cash: amount above**
+- **Go past the game's limits**: carry up to 9999 of the things that stack
+- **Stop giving**: stops a long list that is still coming in
+
+### Hold in your hands
+
+The game's own items, such as propane tanks, briefcases, bags and snacks, put in your hands.
+
+- **Put it down**: lets go of what you are holding
+- **Hold it**: 17 ways to hold it, or the item's own
+- **Hand**: the game picks, left hand or right hand
+
+### Kinds of items
+
+| Page | What is in it |
+|---|---|
+| STAKS Cards | Every STAKS trading card, in each of its colours |
+| Treasures & Relics | Relics, doubloons, meteorites and the rest |
+| Magazines & Comics | Issue by issue |
+| Books & Movies | Books to read and films |
+| Notes, Photos & Letters | Notes, letters, photos, maps and logbooks from around the world |
+| Memberships & Passes | Gym and club memberships, passes, tickets and cards |
+| Valuables & Watches | Watches, rings, chains and phones to sell. They come in a stash bag |
+| Story Items | Things missions hand you. They stay in your save and can confuse a mission |
+| Food & Drink | Goes in your hand and is only eaten when you do it |
+| Health & Boosts | Health kits, adrenaline, smokes and boosts |
+| Tools & Lures | Lockpicks, jammers, the parachute and fishing lures |
+| Contraband & Cash | Bags of cash, marked bills, gold and drugs. They come in a stash bag |
+| Hunting & Wildlife | Hunted animals to sell: ruined, good or pristine. They go into the vehicle |
+| Supplies & Salvage | Propane, car batteries, paint, fuel and stash bags. They go into the vehicle |
+| Hidden & Unused | In the game's files without a name of their own. They may do nothing |
+| Ammo & Throwables | Ammo packs for every kind of gun, grenades, molotovs and things to throw |
+
+## Wanted level
+
+- **Clear wanted level and police**
+- **Remove heat level**: red police
+- **Keep heat off**
+- **Never wanted: police ignore crimes**
+- **Set wanted level**: up to 6 stars (0 to 6)
+- **Max wanted level**: 0 to 6
+- **Everyone ignores player**
+- **Police ignore player**
+
 ---
 
-[← Favourites](favourites.md) · [All pages](README.md) · [Story →](story.md)
+[← Favourites](favourites.md) · [All pages](README.md) · [Vehicle →](vehicle.md)

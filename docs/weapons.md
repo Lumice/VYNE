@@ -1,23 +1,23 @@
 # Weapons
 
-**On this page:** [Ammo, damage and explosions](#ammo-damage-and-explosions) · [Weapon Spawner](#weapon-spawner) · [Weapon editor](#weapon-editor) · [Gun Editor](#gun-editor) · [Saved loadouts](#saved-loadouts)
+**On this page:** [Ammo, damage and explosions](#ammo-damage-and-explosions) · [Weapon Spawner](#weapon-spawner) · [Gun shop](#gun-shop) · [Weapon editor](#weapon-editor) · [Gun Editor](#gun-editor) · [Saved loadouts](#saved-loadouts)
 
 ## Ammo, damage and explosions
 
 - **Infinite ammo**: no reload
-- **Full Auto**: hold the shoot button, any gun
-- **Fast shooting**
+- **Full Auto**: hold the shoot button, any gun, throwables too
+- **Fast shooting**: also throws grenades and other throwables quickly
 - **Fast shooting: speed**: 1 normal, 20 instant (1 to 20)
 - **Keep current weapon full**
-- **Ammo type**: Normal bullets, Explosions, Cars (the one picked in Vehicle Spawner), Fire, Lightning gun
-- **Explosion kind**: Rocket (7 m), Grenade (6 m), Car (7 m), Petrol pump (8.5 m), Dynamite stack (9 m), Plane (9 m), Train (9 m), Tanker (10 m)
+- **Ammo type**: Normal bullets, Explosions, Cars (the one picked in Vehicle Spawner), Fire where it lands, Lightning gun, Flamethrower, Fireballs, Rockets, Fireworks, Flashbangs, Smoke
+- **Ammo type size**: 1 = normal (0.25 to 10)
 - **Perfect accuracy**
 - **Slow motion while aiming**
 - **Car launcher**: throws cars you hit
 - **Teleport gun**: takes you where you shoot
-- **Gravity gun**: aim picks up a car, shoot launches it
+- **Gravity gun**: aim picks up a car, shoot launches it. The mouse wheel, or D-pad Up and Down, brings it closer or further away
 - **Gravity gun: launch power**: 5 to 150
-- **Telekinesis**: unarmed: aim lifts a person, attack pops their head
+- **Telekinesis**: unarmed: aim lifts a person, attack pops their head. A helmet comes off first
 - **Telekinesis: launch them instead of the head**
 - **Telekinesis: people nearby are not scared**
 - **Explosive bullets**: the game's own
@@ -38,16 +38,25 @@
 
 ## Weapon Spawner
 
-- **Search**: type a name and the list follows
-- **Weapon type**: 12 to choose from
-- **Choose weapon**: 419 weapons and ammo types, uniques have a gold star behind the name
-- **Give: count**: throwables / ammo (1 to 100)
-- **Give the chosen weapon**
-- **Give every weapon in the list**
+- **Search all weapons**: type a name and the list follows. It searches every kind
+- **A page for each kind**: Pistols, Revolvers, SMGs, Assault Rifles, Rifles, Shotguns, Sniper Rifles, Machine Guns, Launchers, Special Guns, Throwables, Knives & Blades, Bats, Clubs & Tools, Sports & Toys, Gadgets, Story & NPC Versions. Enter gives you the marked one. Unique guns are in the page of their kind, with a gold star and the word Unique
+- **Throwables**: Left / Right picks how many, up to 9999, Enter gives them
+- **Gun shop here (modify any gun)**: the game's own gun shop screen, right where you are
+- **Guns from the gun shop go to**: my loadout, or my stash
+- **Give every weapon**
 - **Carry unlimited guns**: no one-per-slot limit
-- **Swap guns on the weapon wheel**: hold Tab / LB
+- **Swap guns on the weapon wheel**: hold Tab / LB. The empty slot puts your long gun away
+- **Keep weapons when changing character**
 - **Remove ALL my guns**: stash & loadout too
 - **Remove my STORED guns**: the ones on me stay
+
+## Gun shop
+
+Everything is free, and every gun can be changed without buying it first.
+
+- **Your Guns**: a tab with the guns you own, under headings such as Pistols
+- **Uniques**: a tab on every Modify page with the unique versions of that gun
+- Every part, skin and unique is unlocked while the shop is open
 
 ## Weapon editor
 
@@ -67,4 +76,4 @@ Edits the gun in your hands. The tabs are the parts that fit that gun, such as b
 
 ---
 
-[← Story](story.md) · [All pages](README.md) · [Vehicle →](vehicle.md)
+[← Vehicle](vehicle.md) · [All pages](README.md) · [Teleport →](teleport.md)

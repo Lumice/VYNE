@@ -90,4 +90,4 @@
 
 ---
 
-[← Spawn](spawn.md) · [All pages](README.md) · [Time →](time.md)
+[← Weapons](weapons.md) · [All pages](README.md) · [Spawn →](spawn.md)

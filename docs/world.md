@@ -86,4 +86,4 @@
 
 ---
 
-[← Weather](weather.md) · [All pages](README.md) · [Misc →](misc.md)
+[← Spawn](spawn.md) · [All pages](README.md) · [Weather →](weather.md)

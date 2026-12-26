@@ -118,6 +118,14 @@ void OverlayOffForLatch() {
 
 void OnTick() {
     if (!g || g->guard.Latched()) return;
+    struct LockCheck {
+        int depth = g->profile->MainLockDepth();
+        ~LockCheck() {
+            const int freed = g ? g->profile->ReleaseMainLock(depth) : 0;
+            static int said = 0;
+            if (freed > 0 && said++ < 20) SHVI_LOG("tick: the game's main lock was still held, gave back %d", freed);
+        }
+    } lockCheck;
 
     if (g->ticks % 60 == 0) TryInstallKeyboardHook();
     if (++g->ticks % 300 == 0) {
@@ -469,6 +477,7 @@ int FinishStart(std::unique_ptr<Core> core, pe::Module exe, ResolveResult rr, st
                                               prof->VectorFixup());
     Core* raw = core.get();
     core->invoker->SetGate([raw] { return raw->guard.Allowed(); });
+    core->invoker->SetMainLock([prof] { return prof->MainLockDepth(); }, [prof](int d) { return prof->ReleaseMainLock(d); });
     std::wstring cm = host.dataDir + L"\\crossmap\\" + std::to_wstring(prof->Build()) + L".txt";
     if (core->crossmap.LoadFile(cm)) {
         core->invoker->SetCrossmap(&core->crossmap);

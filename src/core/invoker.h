@@ -35,6 +35,7 @@ public:
         : resolver_(std::move(resolver)), fixup_(fixup ? fixup : rage::GenericVectorFixup) {}
 
     void SetGate(Gate g) { gate_ = std::move(g); }
+    void SetMainLock(std::function<int()> depth, std::function<int(int)> release) { lockDepth_ = std::move(depth), lockRelease_ = std::move(release); }
     void SetCrossmap(const Crossmap* m) { crossmap_ = m; }
     void SetDenylist(const Denylist* d) { denylist_ = d; }
 
@@ -60,6 +61,8 @@ public:
     void ClearCache() { cache_.clear(); }
 
 private:
+    std::function<int()> lockDepth_;
+    std::function<int(int)> lockRelease_;
     template <class T>
     static std::uint64_t Slot(T v) {
         static_assert(sizeof(T) <= 8);

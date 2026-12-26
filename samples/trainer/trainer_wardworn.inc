@@ -255,7 +255,7 @@ static void Tick(bool isMan, unsigned long long lo, unsigned long long hi) {
 static void Install(unsigned char* b) {
     static constexpr unsigned char kHead[16] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x68};
     unsigned char* p = b + 0x03E4A090u;
-    const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, reinterpret_cast<void*>(&AddHook), reinterpret_cast<void**>(&addOrig)) == MH_OK && MH_EnableHook(p) == MH_OK;
+    const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, reinterpret_cast<void*>(&AddHook), reinterpret_cast<void**>(&addOrig)) == MH_OK && vyhook::On(p) == MH_OK;
     if (ok) base = b, wardhook::nailTick = &Tick;
     shvi::api()->log(ok ? "trainer: nails for Jason: ok" : "trainer: nails for Jason: FAILED (other game build)");
 }
@@ -346,7 +346,7 @@ static void TxUnlockInstall(unsigned char* base) {
     static constexpr unsigned char kHead[15] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00, 0x4C, 0x8B, 0x35};
     unsigned char* p = base + 0x02EC3CA0u;
     const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, reinterpret_cast<void*>(&TxUnlockHook), reinterpret_cast<void**>(&g_txUnlockOrig)) == MH_OK &&
-                    MH_EnableHook(p) == MH_OK;
+                    vyhook::On(p) == MH_OK;
     shvi::api()->log(ok ? "trainer: shop purchase lock test hook: ok" : "trainer: shop purchase lock test hook: FAILED (bytes differ)");
 }
 static void WornInstall(unsigned char* base) {
@@ -361,7 +361,7 @@ static void WornInstall(unsigned char* base) {
     static constexpr unsigned char kOn[16] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x44, 0x8b, 0xb1, 0x60, 0x01};
     const auto put = [&](unsigned rva, const unsigned char* head, std::size_t n, void* fn, void** orig) {
         unsigned char* p = base + rva;
-        return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && MH_EnableHook(p) == MH_OK;
+        return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && vyhook::On(p) == MH_OK;
     };
     const auto same = [&](unsigned rva, const unsigned char* head, std::size_t n) { return base[rva] == 0xE9 || std::memcmp(base + rva, head, n) == 0; };
     const bool okPed = same(0x04504480u, kPed, 10), okKit = same(0x03E86040u, kKit, 10);

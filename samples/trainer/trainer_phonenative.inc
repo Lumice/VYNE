@@ -191,7 +191,7 @@ bool EnsurePostHook(unsigned char* base) {
     MH_Initialize();
     g_postHooked = std::memcmp(base + kPostEvent, want, sizeof(want)) == 0 &&
                    MH_CreateHook(base + kPostEvent, reinterpret_cast<void*>(&HPostHub), reinterpret_cast<void**>(&oPost)) == MH_OK &&
-                   MH_EnableHook(base + kPostEvent) == MH_OK ? 1 : -1;
+                   vyhook::On(base + kPostEvent) == MH_OK ? 1 : -1;
     return g_postHooked > 0;
 }
 std::uint32_t __fastcall HCount(void* p) {
@@ -451,7 +451,7 @@ void Install(unsigned char* base) {
     MH_Initialize();
     int ok = 0;
     for (const H& h : hs) {
-        if (MH_CreateHook(base + h.rva, h.det, h.orig) != MH_OK || MH_EnableHook(base + h.rva) != MH_OK) {
+        if (MH_CreateHook(base + h.rva, h.det, h.orig) != MH_OK || vyhook::On(base + h.rva) != MH_OK) {
             std::snprintf(b, sizeof(b), "phonenative: hook %s FAILED after %d placed (those pass the game's own way)", h.name, ok);
             Log(b);
             g_installed = -1;

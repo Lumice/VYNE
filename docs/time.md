@@ -12,4 +12,4 @@
 
 ---
 
-[← Teleport](teleport.md) · [All pages](README.md) · [Weather →](weather.md)
+[← Weather](weather.md) · [All pages](README.md) · [Story →](story.md)

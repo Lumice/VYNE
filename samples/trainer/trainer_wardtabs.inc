@@ -114,9 +114,25 @@ static std::unordered_map<std::uint32_t, TextEntry> g_mechText;
 static std::atomic<bool> g_mechTextOn{false};
 static std::atomic<unsigned> g_mechTextAsked{0};
 static std::atomic<const std::unordered_map<std::uint32_t, TextEntry*>*> g_mechNames{nullptr};
+static std::atomic<const std::unordered_map<std::uint32_t, TextEntry*>*> g_gsNames{nullptr};
+static std::atomic<const std::unordered_map<std::uint32_t, std::uint32_t>*> g_gsHeads{nullptr};
+static std::atomic<const std::unordered_map<std::uint32_t, TextEntry*>*> g_gsMineNames{nullptr};
+static std::atomic<bool> g_gsMine{false};
 static std::vector<TextEntry> g_ownText;
 constexpr std::uint32_t kOwnLabel = 0x5EAC0000u;
 static TextEntry* D_text(std::uint64_t* sel, std::uint32_t label, bool isHash, void* unused) {
+    if (const auto* hd = g_gsHeads.load(std::memory_order_acquire)) {
+        if (const auto it = hd->find(label); it != hd->end()) {
+            if (g_gsMine.exchange(it->second != 0) != (it->second != 0)) {
+                static std::atomic<int> told{0};
+                if (told.fetch_add(1) < 20) LogLine(it->second ? "trainer: gun shop: tile names: Your Guns" : "trainer: gun shop: tile names: the shop's own");
+            }
+            if (it->second > 1) return o_text(sel, it->second, isHash, unused);
+        }
+        if (g_gsMine.load(std::memory_order_relaxed))
+            if (const auto* mn = g_gsMineNames.load(std::memory_order_acquire)) if (const auto m = mn->find(label); m != mn->end()) return m->second;
+    }
+    if (const auto* gs = g_gsNames.load(std::memory_order_acquire)) if (const auto it = gs->find(label); it != gs->end()) return it->second;
     TextEntry* e = o_text(sel, label, isHash, unused);
     if (!e && g_mechTextOn.load(std::memory_order_acquire))
         if (const auto m = g_mechText.find(label); m != g_mechText.end()) {
@@ -140,7 +156,7 @@ static bool TextHook() {
     const bool plain = std::memcmp(at, kText, sizeof(kText)) == 0, hooked = at[0] == 0xE9 || (at[0] == 0xFF && at[1] == 0x25);
     if ((!plain && !hooked) || vt[1] != reinterpret_cast<std::uintptr_t>(g_base) + 0x03756770u) { LogLine("trainer: wardrobe extra tabs: OFF (text code differs)"); return false; }
     for (std::size_t i = 0; i < ExtraTabs().size(); ++i) g_tabText[i] = {vt, ExtraTabs()[i].title};
-    if (MH_CreateHook(at, reinterpret_cast<void*>(&D_text), reinterpret_cast<void**>(&o_text)) != MH_OK || MH_EnableHook(at) != MH_OK) {
+    if (MH_CreateHook(at, reinterpret_cast<void*>(&D_text), reinterpret_cast<void**>(&o_text)) != MH_OK || vyhook::On(at) != MH_OK) {
         LogLine("trainer: wardrobe extra tabs: OFF (text hook could not be placed)");
         return false;
     }
@@ -333,6 +349,7 @@ static void FillCatalogue(std::uint32_t catHash, unsigned long long root) {
 }
 
 #include "trainer_shopmerge.inc"
+#include "trainer_gunshoplists.inc"
 static void FillAll() {
     UiBuild();
     const unsigned long long tree = *reinterpret_cast<unsigned long long*>(g_base + 0x0ABB8E50u);
@@ -371,7 +388,7 @@ static void Install(unsigned char* base) {
     if (std::memcmp(base + 0x05EBBD30u, kRoot, sizeof(kRoot)) != 0) { LogLine("trainer: wardrobe fill: OFF (catalogue code differs)"); return; }
     MH_Initialize();
     const bool s = std::memcmp(base + 0x03E9B500u, kSub, sizeof(kSub)) == 0 &&
-                   MH_CreateHook(base + 0x03E9B500u, reinterpret_cast<void*>(&D_subcats), reinterpret_cast<void**>(&o_subcats)) == MH_OK && MH_EnableHook(base + 0x03E9B500u) == MH_OK;
+                   MH_CreateHook(base + 0x03E9B500u, reinterpret_cast<void*>(&D_subcats), reinterpret_cast<void**>(&o_subcats)) == MH_OK && vyhook::On(base + 0x03E9B500u) == MH_OK;
     LogLine(s ? "trainer: wardrobe fill: on (hidden garments go into the game's own categories when a wardrobe opens)" : "trainer: wardrobe fill: OFF (hook could not be placed)");
 }
 
