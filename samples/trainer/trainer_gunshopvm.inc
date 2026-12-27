@@ -135,17 +135,23 @@ void GsShowAgain(GsTurn& turn, unsigned long long prog) {
     { std::lock_guard<std::mutex> l(wardhook::gsOwnMx); id = wardhook::gsShowId; }
     const unsigned long long page = wardhook::gsShowPage.load(), tPage = vicat::VmType(prog, 0x517F);
     unsigned long long t = 0;
-    unsigned fl = 8;
+    unsigned fl = 8, marked = 0;
+    const unsigned byGun = wardhook::gsShowGun.load();
     const unsigned long long view = vicat::Plausible(page) && tPage && vicat::SnapRead(&t, page, 8) && t == tPage ? GsField(page, 0xE0, vicat::VmType(prog, 0x6429)) : 0;
     const unsigned long long gun = view ? GsField(page, 0x28, vicat::VmType(prog, 0x5DC5)) : 0;
-    if (!gun || !vicat::SnapRead(&fl, page + 0xDC, 4) || (fl & 8) || !vicat::SnapRead(on.data(), view + 0x8C, 16) || on != id) {
-        if (GetTickCount64() > end) { wardhook::gsShowEnd.store(0); shvi::api()->log(!t || t != tPage ? "trainer: gun shop: 3D gun not shown again, the list moved" : !gun ? "trainer: gun shop: 3D gun not shown again, it is another kind" : "trainer: gun shop: 3D gun not shown again, another tile is marked"); }
+    const unsigned long long back = gun ? GsField(page, 0x78, vicat::VmType(prog, 0x1F71)) : 0, tiles = gun ? GsField(page, 0x20, vicat::VmType(prog, 0x1451)) : 0;
+    unsigned long long self = 0, young = 0;
+    const bool live = back && tiles && vicat::SnapRead(&self, back + 0x18, 8) && self == page && vicat::SnapRead(&young, reinterpret_cast<unsigned long long>(turn.base) + 0x0ABCE178u, 8) && page - young > 0x1FFFFFull;
+    if (!live || !vicat::SnapRead(&fl, page + 0xDC, 4) || (fl & 8) || !vicat::SnapRead(on.data(), view + 0x8C, 16) || (byGun ? !vicat::SnapRead(&marked, view + 0x88, 4) || marked != byGun : on != id)) {
+        if (GetTickCount64() > end) { wardhook::gsShowEnd.store(0); shvi::api()->log(!t || t != tPage ? "trainer: gun shop: 3D gun not shown again, the list moved" : !gun ? "trainer: gun shop: 3D gun not shown again, it is another kind" : !live ? "trainer: gun shop: 3D gun not shown again, the list was not ready" : "trainer: gun shop: 3D gun not shown again, another tile is marked"); }
         return;
     }
     wardhook::gsShowEnd.store(0);
-    std::uint64_t a[3] = {gun};
-    std::memcpy(&a[1], id.data(), 16);
-    shvi::api()->log(GsCall(turn.base, turn.thr, prog, 0x7344D0u, 3, a) ? "trainer: gun shop: 3D gun shown again with the look it wears now" : "trainer: gun shop: the 3D gun call did not finish");
+    std::uint64_t a[3] = {tiles}, at = 0;
+    const unsigned long long none = 0;
+    bool done = GsCall(turn.base, turn.thr, prog, 0x0FEEF1u, 1, a, &at) && (at & 0xFFFFFFFFull) < 4096 && vicat::SnapRead(&self, back + 0x18, 8) && self == page && vicat::SnapWrite(page + 0x130, &none, 8);
+    if (done) a[0] = page, a[1] = at & 0xFFFFFFFFull, a[2] = 0, done = GsCall(turn.base, turn.thr, prog, 0x960D22u, 3, a);
+    shvi::api()->log(done ? "trainer: gun shop: 3D gun shown again with the look it wears now" : "trainer: gun shop: the 3D gun call did not finish");
 }
 void GsStep(void* ctx) {
     static unsigned long long s_time = 0;

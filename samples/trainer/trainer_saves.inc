@@ -16,7 +16,8 @@ bool svListed_ = false;
 std::string svAuto_;
 bool svAutoRead_ = false, svAutoDone_ = false;
 std::uint64_t svAutoAt_ = 0;
-void SvSay(const std::string& s, int ms = 3500) { flash_ = s; flashUntil_ = GetTickCount64() + static_cast<std::uint64_t>(ms); Log("trainer: saves: " + s); }
+std::string svLast_;
+void SvSay(const std::string& s, int ms = 3500) { flash_ = s, svLast_ = s, ++listVersion; flashUntil_ = GetTickCount64() + static_cast<std::uint64_t>(ms); Log("trainer: saves: " + s); }
 static std::string SvUp(std::string s) { for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return s; }
 static std::string SvRoot() {
     char path[MAX_PATH] = {};
@@ -707,7 +708,7 @@ static bool SvKeep(const Feature& f) {
 static double SvNum(const Feature& f) { return f.kind == Kind::Toggle ? f.on : f.kind == Kind::Float ? static_cast<double>(f.f) : static_cast<double>(f.i); }
 std::unordered_map<std::string, double> svStart_;
 static constexpr const char* kSvAutoName = "Auto save";
-bool svAutoSave_ = false, svAutoHold_ = false;
+bool svAutoSave_ = true, svAutoHold_ = false;
 std::uint64_t svAutoNext_ = 0, svMarkUntil_ = 0;
 std::string svAutoLast_;
 void SvSetData(SvData& d, int& on, bool all) {
@@ -848,7 +849,7 @@ void SavesTick() {
     if (!svAutoDone_) {
         const std::uint64_t now = GetTickCount64();
         if (!svAutoAt_) svAutoAt_ = now + 15000;
-        else if (now >= svAutoAt_) { svAutoDone_ = true; if (svAutoSave_) SvAutoStart(now); else if (!svAuto_.empty() && SvHas(SV_SET, svAuto_)) SvSetLoad(svAuto_); }
+        else if (now >= svAutoAt_) { svAutoDone_ = true; if (!svAuto_.empty() && SvHas(SV_SET, svAuto_)) SvSetLoad(svAuto_); else if (svAutoSave_) SvAutoStart(now); }
     }
     SvCarTick(); SvGunTick(); SvSetTick(); SvAutoTick(GetTickCount64());
 }
@@ -881,6 +882,7 @@ void SvPage(shvi::ui::Menu& menu, shvi::ui::Page& pg, int k) {
     static const char* const hint[] = {"Every part, paint, wheel, stance and livery on it, and the plate", "Every weapon on you with its unique look and every part, at once", "Every switch and slider you changed in this menu"};
     pg.Button(now[k], [this, k] { SvNew(k, ""); }).Hint(std::string(hint[k]) + ". The name is made for you");
     pg.Button("Save with a name I type", [this, k] { SvAsk(k, ""); }).Hint("Type a name, then Enter");
+    if (!svLast_.empty()) pg.Button(svLast_, [] {}).Dim(true).Hint("What the last save or load did");
     pg.Section(svNames_[k].empty() ? "Nothing saved yet" : "Saved");
     for (const std::string& n : svNames_[k]) {
         shvi::ui::Page& s = menu.AddPage(n);
@@ -907,5 +909,6 @@ void SvPage(shvi::ui::Menu& menu, shvi::ui::Page& pg, int k) {
             SvSay(ok ? "DELETED " + SvUp(n) : std::string("COULD NOT DELETE IT"));
             SvList(); ++listVersion;
         }).Hint("Press twice");
+        if (!svLast_.empty()) s.Button(svLast_, [] {}).Dim(true).Hint("What the last save or load did");
     }
 }

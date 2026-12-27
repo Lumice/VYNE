@@ -91,8 +91,23 @@ All of these keys and the controller buttons for opening the menu can be changed
 
 ## Updates
 
-**Linux**
-- VYNE now runs on Linux with PengVIn. See [Linux](#linux) in the install guide.
+**1.0.3**
+
+*New*
+- **Parts from uniques** (Weapons > Gun Editor): put single parts of a unique gun on your own gun of the same kind, for example only its magazine.
+- `INSTALL-VYNE.cmd` works on its own: download only that file and it gets the rest.
+
+*Changed*
+- **Save everything automatically** is on from the start. You can turn it off in Settings.
+
+*Fixed*
+- Gun shop: the unique or parts you pick stay on when you go back to the list and when you leave the shop.
+- Gun shop: every part in a bundle is now unlocked, so all bundles should be for sale. If one still isn't, please send `shvi.log` from the VYNE folder.
+- Save & Load shows what it last saved or loaded.
+- Swapping guns on the weapon wheel answers faster, and the normal wheel comes up if the swap page does not.
+
+*Linux*
+- VYNE now runs on Linux with PengVIn. See [Linux](https://git.gtahub.st/Anh/VYNE#linux) in the install guide.
 - New installer for Linux: `LINUX-ONLY.sh`.
 - The wardrobe, gun shop and mechanic should now open when another mod, such as Wasted Extender or Villain Wear, changes the same parts of the game. Before, the mechanic said "NOT READY".
 

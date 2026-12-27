@@ -4,7 +4,7 @@ std::string gsRaw_;
 int gsRawSaid_ = 0;
 std::string gsMarkRaw_;
 std::uint64_t gsOwnNext_ = 0, gsOwnNewEnd_ = 0;
-struct GsLent { GcGun g; bool used = false; int tries = 0; };
+struct GsLent { GcGun g; bool used = false; int tries = 0; std::uint64_t at = 0; bool seen = false; std::vector<std::uint32_t> had; };
 struct GsWant { std::uint32_t gun = 0, kit = 0; int tries = 0; std::uint64_t next = 0; bool show = false; };
 std::uint64_t gsQuick_ = 0;
 unsigned long long gsListAt_ = 0;
@@ -18,6 +18,12 @@ std::vector<GcGuid> gsGiveHad_;
 std::uint32_t gsGiveGun_ = 0, gsRestGun_ = 0;
 std::uint64_t gsGiveUntil_ = 0, gsGiveNext_ = 0, gsRestAt_ = 0, gsPageNext_ = 0, gsAfterAt_ = 0, gsAfterEnd_ = 0;
 bool gsDown_ = false;
+struct GsEdit { GcGuid copy{}; std::uint32_t gun = 0; std::vector<std::uint32_t> in, last; std::uint64_t next = 0, check = 0; } gsEdit_;
+struct GsTap { std::uint64_t at = 0; std::uint32_t gun = 0; GcGuid copy{}; std::vector<std::uint32_t> had; } gsTap_;
+std::uint32_t gsFreshGun_ = 0;
+int gsFresh_ = 0, gsInv_ = 0;
+std::uint64_t gsInvAt_ = 0;
+std::uint64_t gsFreshAt_ = 0;
 int gsPageSaid_ = 0;
 using GsHits = std::vector<std::pair<unsigned long long, unsigned long long>>;
 struct GsScan { std::atomic<bool> done{false}; GsHits hits; };
@@ -28,6 +34,7 @@ void GsWatchReset() {
     gsNow_ = GsNow{}, gsPress_ = GsPress{};
     gsLent_.clear(), gsModded_.clear(), gsWant_.clear(), gsTake_.clear(), gsAskedGun_.clear(), gsPages_.clear();
     gsGiveGun_ = gsRestGun_ = 0, gsPageNext_ = 0, gsAfterAt_ = 0, gsPageSaid_ = 0, gsPageScan_.reset();
+    gsEdit_ = GsEdit{}, gsTap_ = GsTap{}, gsFreshGun_ = 0, gsFresh_ = 0, gsFreshAt_ = 0, gsInvAt_ = 0, wardhook::gsShowGun.store(0);
     gsQuick_ = 0, gsListAt_ = 0, wardhook::gsShowEnd.store(0);
     gsGunOf_.clear(), gsRaw_.clear(), gsRawSaid_ = 0, gsMarkRaw_.clear(), gsOwnNext_ = gsOwnNewEnd_ = 0;
     wardhook::gsOwnNew.store(false);
@@ -207,7 +214,7 @@ void GsLend(std::uint64_t now) {
         if (GcRead(all, inv, true))
             for (const GcGun& g : all)
                 if (g.hash == gsGiveGun_ && std::find(gsGiveHad_.begin(), gsGiveHad_.end(), g.guid) == gsGiveHad_.end()) {
-                    gsLent_.push_back({g});
+                    gsLent_.push_back({g}), gsLent_.back().at = now;
                     char b[120]; std::snprintf(b, sizeof(b), "trainer: gun shop: %08X %s can be modified now (free copy, place %d)", g.hash, GsGunName(g.hash, 0).c_str(), g.place); Log(b);
                     gsGiveGun_ = 0, gsOwnNext_ = 0, gsOwnNewEnd_ = now + 400;
                     return;
@@ -229,6 +236,63 @@ void GsLend(std::uint64_t now) {
     if (WswGive(gsRestGun_, 3) == 1) gsGiveGun_ = gsRestGun_, gsGiveUntil_ = now + 3000, gsGiveNext_ = now + 60;
     else gsOwnNewEnd_ = now;
 }
+std::vector<std::uint32_t> GsWorn(int inv, const GcGuid& copy) {
+    static SvKid k[256];
+    std::vector<std::uint32_t> v;
+    const int n = SvKids(inv, copy.data(), 0, k, 256);
+    for (int i = 0; i < n; ++i) if (k[i].worn) v.push_back(k[i].item);
+    std::sort(v.begin(), v.end());
+    return v;
+}
+static std::string GsDiff(const std::vector<std::uint32_t>& a, const std::vector<std::uint32_t>& b) {
+    std::string s;
+    for (const std::uint32_t h : a) if (!std::binary_search(b.begin(), b.end(), h)) { char x[12]; std::snprintf(x, sizeof(x), " %08X", h); s += x; }
+    return s;
+}
+void GsShowSoon(std::uint64_t now, std::uint32_t gun, const GcGuid& copy) {
+    std::lock_guard<std::mutex> l(wardhook::gsOwnMx);
+    wardhook::gsShowId = copy, wardhook::gsShowGun.store(gun), wardhook::gsShowPage.store(gsListAt_), wardhook::gsShowEnd.store(now + 2500);
+}
+void GsFollow(std::uint64_t now, const GsNow& n, bool press) {
+    if (now >= gsInvAt_) { std::vector<SvInst> body; gsInvAt_ = now + 500, gsInv_ = 0, SvBodyNow(body, gsInv_); }
+    const int inv = gsInv_;
+    if (!inv || inv == -1) return;
+    char b[260];
+    for (GsLent& l : gsLent_) if (!l.seen && now > l.at + 300) l.seen = true, l.had = GsWorn(inv, l.g.guid);
+    if (n.page == 2 && n.shown) {
+        if (gsEdit_.copy != n.copy || gsEdit_.check) gsEdit_ = GsEdit{}, gsEdit_.copy = n.copy, gsEdit_.gun = n.gun, gsEdit_.in = gsEdit_.last = GsWorn(inv, n.copy);
+        if (now >= gsEdit_.next) gsEdit_.next = now + 150, gsEdit_.last = GsWorn(inv, n.copy);
+    } else if (gsEdit_.gun && !gsEdit_.check) gsEdit_.check = now + 900;
+    if (gsEdit_.check && now >= gsEdit_.check && n.page == 1) {
+        const std::vector<std::uint32_t> is = GsWorn(inv, gsEdit_.copy);
+        const std::string lost = GsDiff(gsEdit_.last, is), more = GsDiff(is, gsEdit_.last);
+        std::snprintf(b, sizeof(b), "trainer: gun shop: %08X after MODIFY: %zu things on it%s%s%s%s", gsEdit_.gun, is.size(), lost.empty() ? ", nothing lost" : ", lost", lost.c_str(), more.empty() ? "" : ", new", more.c_str()); Log(b);
+        if (is != gsEdit_.in) {
+            std::uint32_t kit = 0;
+            std::vector<GcGun> all; int i2 = 0;
+            if (GcRead(all, i2, true)) if (const GcGun* g = GsCopy(all, gsEdit_.copy)) kit = g->kit && SvIsRare(g->kit, g->hash) ? g->kit : 0;
+            if (wardhook::gsRename) wardhook::gsRename(gsEdit_.gun, kit ? GsMark(GsGunName(gsEdit_.gun, kit)).c_str() : nullptr);
+            if (n.gun == gsEdit_.gun && n.shown && gsListAt_) GsShowSoon(now, 0, gsEdit_.copy);
+        }
+        gsEdit_ = GsEdit{};
+    }
+    if (n.page != 1 || n.gun != gsFreshGun_) gsFreshGun_ = n.page == 1 ? n.gun : 0, gsFresh_ = 0, gsFreshAt_ = now + 300;
+    else if (!n.shown && n.gun && gsListAt_ && gsFresh_ < 4 && now >= gsFreshAt_ && !gsGiveGun_ && !wardhook::gsShowEnd.load()) {
+        gsFreshAt_ = now + 600;
+        std::vector<GcGun> all; int i2 = 0;
+        if (GcRead(all, i2, true))
+            for (const GcGun& g : all)
+                if (g.hash == n.gun && GsMineToUse(i2, g)) { ++gsFresh_; GsShowSoon(now, n.gun, g.guid); break; }
+    }
+    if (press && n.page == 1 && n.gun) gsTap_ = GsTap{now + 1500, n.gun, n.copy, n.shown ? GsWorn(inv, n.copy) : std::vector<std::uint32_t>{}};
+    if (gsTap_.at && now >= gsTap_.at) {
+        const bool own = gsTap_.copy != GcGuid{};
+        const std::vector<std::uint32_t> is = own ? GsWorn(inv, gsTap_.copy) : std::vector<std::uint32_t>{};
+        const std::string more = GsDiff(is, gsTap_.had);
+        if (gsRawSaid_ < 60) { ++gsRawSaid_; std::snprintf(b, sizeof(b), "trainer: gun shop: pressed in the list on %08X (%s), now page %d%s%s", gsTap_.gun, own ? "your own copy" : "the plain gun", n.page, more.empty() ? "" : ", new on it:", more.c_str()); Log(b); }
+        gsTap_.at = 0;
+    }
+}
 void GsKeepOn(std::uint64_t now) {
     if (gsWant_.empty() || gsPress_.at) return;
     static std::uint64_t next = 0;
@@ -241,7 +305,7 @@ void GsKeepOn(std::uint64_t now) {
         const SvKid* k = g ? GcKit(*g, w.second.kit) : nullptr;
         if (k && k->worn && w.second.show && gsNow_.page == 1 && gsNow_.copy == w.first && gsListAt_) {
             std::lock_guard<std::mutex> l(wardhook::gsOwnMx);
-            w.second.show = false, wardhook::gsShowId = w.first, wardhook::gsShowPage.store(gsListAt_), wardhook::gsShowEnd.store(now + 1500);
+            w.second.show = false, wardhook::gsShowId = w.first, wardhook::gsShowGun.store(0), wardhook::gsShowPage.store(gsListAt_), wardhook::gsShowEnd.store(now + 3000);
         }
         if (!k || k->worn || w.second.tries >= 8 || now < w.second.next) continue;
         ++w.second.tries, w.second.next = now + 250, w.second.show = true;
@@ -266,6 +330,7 @@ void GunShopWatch(std::uint64_t now) {
         }
     }
     gsNow_ = n;
+    if (gsListAt_ && n.page == 1 && wardhook::gsShowEnd.load()) wardhook::gsShowPage.store(gsListAt_);
     const bool down = mny::Key(VK_RETURN) || mny::Key(VK_LBUTTON) || (mny::ReadPad().buttons & mny::kPadA), press = down && !gsDown_;
     gsDown_ = down;
     if (press && n.page == 1) gsPageNext_ = std::min(gsPageNext_, now + 400);
@@ -285,6 +350,7 @@ void GunShopWatch(std::uint64_t now) {
             else if (p.item || gsWant_.count(p.copy)) gsPress_ = p;
         }
     } else GsKeepOn(now);
+    GsFollow(now, n, press);
     GsPressStep(now);
     GsLend(now);
 }
@@ -303,6 +369,14 @@ void GunShopAfter(std::uint64_t now) {
     for (GsLent& l : gsLent_) {
         if (l.used || l.tries > 8) continue;
         const GcGun* g = GsCopy(all, l.g.guid);
+        if (g && !l.tries && l.seen) {
+            const std::string more = GsDiff(GsWorn(inv, l.g.guid), l.had);
+            if (!more.empty()) {
+                l.used = true, std::erase(gsModded_, l.g.guid), gsModded_.push_back(l.g.guid);
+                Log("trainer: gun shop: a free copy stays, you bought for it:" + more);
+                continue;
+            }
+        }
         if (!g || g->place >= 0) { ++gone, l.tries = 99; continue; }
         GrDelete(g->guid.data(), kGrWhy[l.tries++ % 4]), ++left;
     }

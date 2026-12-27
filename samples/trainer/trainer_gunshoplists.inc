@@ -15,6 +15,20 @@ using GsRow = std::array<unsigned char, 0x18>;
 struct GsKept { CatNode* n; CatNode own, full; };
 static std::vector<GsKept> g_gsKept;
 static std::vector<KeptCost> g_gsCosts;
+static void GsMounted(const unsigned char* e, int depth, std::unordered_set<std::uint32_t>& out) {
+    const std::uint32_t n = *reinterpret_cast<const std::uint32_t*>(e + 0x20);
+    const unsigned char* k = *reinterpret_cast<const unsigned char* const*>(e + 0x28);
+    if (depth > 5 || !k || !n || n > 64 || !Readable(k, n * 0x30u)) return;
+    for (std::uint32_t i = 0; i < n; ++i) {
+        if (const std::uint32_t h = *reinterpret_cast<const std::uint32_t*>(k + i * 0x30u)) out.insert(h);
+        GsMounted(k + i * 0x30u, depth + 1, out);
+    }
+}
+static bool GsCash(const unsigned char* rows, unsigned n) {
+    if (!rows || !n || n > 16 || !Readable(rows, n * 48u)) return false;
+    for (unsigned i = 0; i < n; ++i) if (*reinterpret_cast<const std::uint32_t*>(rows + i * 48u) == 0xC96FEC6Bu) return true;
+    return false;
+}
 static CatNode* GsTouch(CatNode* n) {
     for (const auto& k : g_gsKept) if (k.n == n) return n;
     g_gsKept.push_back({n, *n, *n});
@@ -54,7 +68,13 @@ static void GsBack() {
     int prices = 0;
     {
         std::lock_guard<std::mutex> lk(g_allMx);
-        for (auto& c : g_gsCosts) if (Readable(c.e, 40) && std::memcmp(c.e + 0x18, &c.zero, 8) == 0) std::memcpy(c.e + 0x18, c.own, 8), ++prices;
+        for (auto& c : g_gsCosts) if (Readable(c.e, 40) && std::memcmp(c.e + 0x18, &c.zero, 8) == 0) {
+            const bool same = std::memcmp(c.e + 0x20, c.own + 8, 2) == 0;
+            if (!same) *reinterpret_cast<std::uint16_t*>(c.e + 0x20) = 0;
+            std::memcpy(c.e + 0x18, c.own, 8);
+            if (!same) std::memcpy(c.e + 0x20, c.own + 8, 2);
+            ++prices;
+        }
         g_gsCosts.clear();
     }
     g_gsNames.store(nullptr, std::memory_order_release);
@@ -112,6 +132,17 @@ static const char* GsKeep(const std::string& s) {
     char* p = new char[s.size() + 1];
     std::memcpy(p, s.c_str(), s.size() + 1);
     return made.emplace(s, p).first->second;
+}
+static void GunShopRename(unsigned gun, const char* name) {
+    const auto* now = g_gsMineNames.load(std::memory_order_acquire);
+    if (!now || !wardhook::gunShop.load(std::memory_order_relaxed)) return;
+    static const auto* vt = reinterpret_cast<const void*>(g_base + 0x06501A20u);
+    const auto was = now->find(gun);
+    if (!name && was == now->end()) return;
+    auto* next = new std::unordered_map<std::uint32_t, TextEntry*>(*now);
+    next->erase(gun);
+    if (name) next->emplace(gun, new TextEntry{vt, GsKeep(name)});
+    g_gsMineNames.store(next, std::memory_order_release);
 }
 static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
     std::lock_guard<std::mutex> lk(g_mx);
@@ -215,6 +246,8 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
     for (CatNode* n : shop) NodeIds(n, 0, in);
     for (CatNode* n : mod) NodeIds(n, 0, in);
     for (const auto& g : *guns) if (g.cls >= 0) in.insert(g.hash);
+    std::unordered_set<std::uint32_t> mounted;
+    int bundles = 0;
     {
         static constexpr unsigned char kCheck2[7] = {0x48, 0x8B, 0x0D, 0x28, 0x76, 0xCE, 0x07};
         const unsigned char* db = std::memcmp(g_base + 0x02ED2479u, kCheck2, 7) == 0 ? *reinterpret_cast<unsigned char* const*>(g_base + 0x0ABB9AA8u) : nullptr;
@@ -231,12 +264,15 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
                     const unsigned char* it = *reinterpret_cast<const unsigned char* const*>(b + lo * 0x40 + 0x20);
                     const std::size_t n = *reinterpret_cast<const std::uint16_t*>(b + lo * 0x40 + 0x28);
                     if (!it || !n || n > 64 || !Readable(it, n * 0x30)) continue;
-                    for (std::size_t q = 0; q < n; ++q) { const std::uint32_t h = *reinterpret_cast<const std::uint32_t*>(it + q * 0x30); if (in.insert(h).second) more.push_back(h); }
+                    for (std::size_t q = 0; q < n; ++q) { const std::uint32_t h = *reinterpret_cast<const std::uint32_t*>(it + q * 0x30); if (in.insert(h).second) more.push_back(h); GsMounted(it + q * 0x30, 0, mounted); }
+                    ++bundles;
                 }
                 todo = std::move(more);
             }
         }
     }
+    int hidden = 0, cash = 0, bare = 0;
+    for (const std::uint32_t h : mounted) hidden += in.insert(h).second;
     in.erase(0u);
     auto* gunIds = new std::vector<unsigned>();
     for (const auto& r : every) gunIds->push_back(r.first);
@@ -260,8 +296,25 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
                 std::memcpy(k.own, e + 0x18, 16), k.zero = zero;
                 g_gsCosts.push_back(k);
                 std::memcpy(e + 0x18, &zero, 8), ++freed;
-                if (!g_gsDonor.load() && every.count(id)) g_gsDonor.store(id);
+                if (!g_gsDonor.load() && every.count(id) && GsCash(zero, n)) g_gsDonor.store(id);
             }
+        if (const unsigned char* de = db && Readable(db, 0x58) && !g_allOn && g_gsDonor.load() ? CostEntry(db, g_gsDonor.load()) : nullptr) {
+            const unsigned char* line = *reinterpret_cast<const unsigned char* const*>(de + 0x18);
+            const std::uint16_t ln = *reinterpret_cast<const std::uint16_t*>(de + 0x20);
+            for (const std::uint32_t id : mounted) {
+                unsigned char* e = CostEntry(db, id);
+                if (!e) { ++bare; continue; }
+                const std::uint16_t n = *reinterpret_cast<const std::uint16_t*>(e + 0x20);
+                if (!n) { ++bare; continue; }
+                if (GsCash(*reinterpret_cast<unsigned char* const*>(e + 0x18), n)) continue;
+                KeptCost* k = nullptr;
+                for (auto& c : g_gsCosts) if (c.e == e) { k = &c; break; }
+                if (!k) { g_gsCosts.push_back({e, {}}), k = &g_gsCosts.back(); std::memcpy(k->own, e + 0x18, 16); }
+                k->zero = line;
+                *reinterpret_cast<std::uint16_t*>(e + 0x20) = 0;
+                std::memcpy(e + 0x18, &line, 8), std::memcpy(e + 0x20, &ln, 2), ++cash;
+            }
+        }
     }
     g_gsIds.store(ids, std::memory_order_release);
     g_gsMine.store(false), g_gsMineNames.store(mineNames, std::memory_order_release), g_gsHeads.store(heads, std::memory_order_release);
@@ -269,6 +322,8 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
     char b[240];
     std::snprintf(b, sizeof(b), "trainer: gun shop: %d of your guns in the new tab (%d the game has no tile for), %d guns added to the shop, %d variants, %zu entries unlocked, %d free, %d without a price",
                   tiles, missing, extra, variants, ids->size(), freed, noPrice);
+    LogLine(b);
+    std::snprintf(b, sizeof(b), "trainer: gun shop: %d bundles with %zu different parts mounted, %d of them were not opened up before; %d were sold another way, %d have no price (price of gun %08X)", bundles, mounted.size(), hidden, cash, bare, g_gsDonor.load());
     LogLine(b);
     return tiles;
 }

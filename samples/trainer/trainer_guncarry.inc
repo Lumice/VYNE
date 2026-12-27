@@ -746,11 +746,12 @@ void GcAsk(bool close, std::uint64_t now) {
 std::uint64_t gcDownAt_ = 0;
 std::uint64_t gcTurnAt_ = 0, gcTurnNext_ = 0, gcGoneAt_ = 0;
 int gcTurns_ = 0, gcShuts_ = 0, gcAgain_ = 0;
+int gcMiss_ = 0, gcTapLeft_ = 0;
 unsigned gcHolds0_ = 0;
 std::uint64_t gcHoldsAt_ = 0;
 int gpGuns_ = 0, gpAtPress_ = 0, gpSeen_ = 0;
 std::uint64_t gpNext_ = 0;
-static constexpr std::uint64_t kGcHold = 150;
+static constexpr std::uint64_t kGcHold = 110;
 bool gpPress_ = false, gpWait_ = false;
 static int GpNearGuns(const float* me, float reach, unsigned long long* out, int max, int* seen) {
     static const unsigned char kIsGun[] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x08, 0x00};
@@ -856,9 +857,9 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
         GcGate(true);
         GcHoldBack(kWheel);
         const int d = wardhook::gunDone.load();
-        if (!(st & 0x80000000u) && (st & 4)) { gcAskedAt_ = 0, gcUp_ = true, gcCloseAt_ = 0, gcSeen_ = false, gcPickSlot_ = -1, gcPick_[0] = gcPick_[1] = 0, gcPickGun_ = 0, gcPickUsed_ = true; wardhook::gunTabs.store(true), wardhook::gunObj.store(gcScreen_); { char b[90]; std::snprintf(b, sizeof(b), "trainer: gun screen: open, %llu ms after the press", gcPressAt_ ? now - gcPressAt_ : 0ull); Log(b); } { GcCost cost("remembering your guns (opening)"); GbArm(); } return; }
+        if (!(st & 0x80000000u) && (st & 4)) { gcAskedAt_ = 0, gcUp_ = true, gcCloseAt_ = 0, gcSeen_ = false, gcPickSlot_ = -1, gcPick_[0] = gcPick_[1] = 0, gcPickGun_ = 0, gcPickUsed_ = true; gcMiss_ = 0; wardhook::gunTabs.store(true), wardhook::gunObj.store(gcScreen_); { char b[90]; std::snprintf(b, sizeof(b), "trainer: gun screen: open, %llu ms after the press", gcPressAt_ ? now - gcPressAt_ : 0ull); Log(b); } { GcCost cost("remembering your guns (opening)"); GbArm(); } return; }
         const bool plain = (GcPlainState() & 5) != 0;
-        if (!plain && d >= 0 && now < gcAskedAt_ + 1500 && !(d == 1 && now > gcAskedAt_ + 400 && !(st & 5))) return;
+        if (!plain && d >= 0 && now < gcAskedAt_ + (d == 0 ? 600u : 900u) && !(d == 1 && now > gcAskedAt_ + 400 && !(st & 5))) return;
         wardhook::gunObj.store(0), gcAskedAt_ = 0;
         if (!(st & 0x80000000u) && (st & 1) && !(st & 4)) { const unsigned clr = st & ~1u; vicat::SnapWrite(gcScreen_ + 0x20, &clr, 4); }
         if (!plain && d == 1 && wheel && can && !gcAgain_) {
@@ -868,12 +869,14 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
             return;
         }
         if (plain) ++gcBad_[ctx_.inVehicle ? 1 : 0];
-        gcRestUntil_ = now + (plain ? 1000 : 4000);
-        char b[130]; std::snprintf(b, sizeof(b), "trainer: gun screen: did not open (answer %d, state %X, plain wheel up %d)", d, st, plain); Log(b);
+        if (!plain) ++gcMiss_;
+        gcRestUntil_ = now + (plain ? 1000 : gcMiss_ >= 3 ? 60000 : 1500);
+        char b[260]; std::snprintf(b, sizeof(b), "trainer: gun screen: did not open (answer %d, state %X, plain wheel up %d), missed %d in a row; looked at %u script calls: %u with no script, %u with more than one, last script %08X", d, st, plain, gcMiss_, wardhook::gunLooks.exchange(0), wardhook::gunNone.exchange(0), wardhook::gunMany.exchange(0), wardhook::gunLast.load()); Log(b);
+        if (gcMiss_ == 3) flash_ = "SWAP WHEEL DOES NOT ANSWER: THE GAME'S OWN WHEEL FOR A MINUTE", flashUntil_ = now + 5000;
         return;
     }
     if (!wheel) {
-        if (gcHeldAt_ && !gcTried_ && can) gcTapUntil_ = now + 60;
+        if (gcHeldAt_ && !gcTried_ && can) gcTapUntil_ = now + 60, gcTapLeft_ = 3;
         gcTried_ = false, gcHeldAt_ = 0, gcTurns_ = 0, gcAgain_ = 0;
     }
     if (const char* up = GcMenuUp(now)) {
@@ -898,7 +901,8 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
         gcReady_ = false, gcTapUntil_ = 0; wardhook::gunHoldUntil.store(0); GcGate(true); return;
     }
     if (!can || !GcPageOk() || now < gcRestUntil_) { gcReady_ = false; wardhook::gunHoldUntil.store(0); GcGate(false); return; }
-    if (!wheel && now < gcTapUntil_) { gcReady_ = false; wardhook::gunHoldUntil.store(0); GcGate(true); A::SET_CONTROL_VALUE_NEXT_FRAME(0, kWheel, 1.0f); return; }
+    if (wheel || now > gcTapUntil_ + 200) gcTapLeft_ = 0;
+    if (!wheel && gcTapUntil_ && (now < gcTapUntil_ || gcTapLeft_ > 0)) { if (gcTapLeft_ > 0) --gcTapLeft_; gcReady_ = false; wardhook::gunHoldUntil.store(0); GcGate(true); A::SET_CONTROL_VALUE_NEXT_FRAME(0, kWheel, 1.0f); return; }
     GcGate(true);
     if (!(GcPlainState() & 5)) GcHoldBack(kWheel);
     if (!wheel) gcReady_ = !(GcPlainState() & 5);

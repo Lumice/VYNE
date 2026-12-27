@@ -1,6 +1,6 @@
 # VYNE docs
 
-Every feature in VYNE 1.0.2, one page for each category in the menu. For installing and the keys see the [README](../README.md).
+Every feature in VYNE 1.0.3, one page for each category in the menu. For installing and the keys see the [README](../README.md).
 
 | Page | What is in it |
 |---|---|

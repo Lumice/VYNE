@@ -139,7 +139,7 @@ bool GfBuild(std::uint32_t gun, bool last) {
     ++listVersion;
     return true;
 }
-struct GfDo { int stage = 0; std::uint32_t gun = 0, slot = 0, want = 0, old = 0; std::uint64_t until = 0, next = 0; std::string tab, say; } gfDo_;
+struct GfDo { bool quiet = false; int stage = 0; std::uint32_t gun = 0, slot = 0, want = 0, old = 0; std::uint64_t until = 0, next = 0; std::string tab, say; } gfDo_;
 static std::uint32_t GfIn(const std::vector<std::uint32_t>& parts, const std::vector<std::uint32_t>& slots, std::uint32_t slot) {
     for (std::size_t i = 0; i < parts.size() && i < slots.size(); ++i) if (slots[i] == slot) return parts[i];
     return 0;
@@ -168,6 +168,7 @@ void GfDoTick(std::uint64_t now) {
     const bool ok = goal ? shown == goal || (late && asked == goal && shown) : !shown;
     if (!ok && !late) return;
     char b[210]; std::snprintf(b, sizeof(b), "trainer: gun editor: %08X %s: %s: wanted %08X \"%s\", asked %08X, shown %08X -> %s", j.gun, NameForHash(j.gun), j.tab.c_str(), goal, goal ? WepModName(goal) : "nothing", asked, shown, ok ? "ok" : "not on"); Log(b);
+    if (j.quiet && (ok || j.stage == 2)) { (j.stage == 1 ? gfSetOk_ : gfSetNo_)++; j = GfDo{}; return; }
     if (j.stage == 2) { WswSay(ok ? "THE GAME DID NOT TAKE " + std::string(WepModName(j.want)) : std::string("PICK ANOTHER PART FOR THIS SLOT"), 3000); j = GfDo{}; return; }
     if (ok) { WswSay(j.say, 3000); j = GfDo{}; return; }
     std::string l = "trainer: gun editor: asked:"; char x[24];
@@ -177,10 +178,22 @@ void GfDoTick(std::uint64_t now) {
     GfPut(*me, j.slot, j.old);
     j.stage = 2; j.until = now + 1200;
 }
+int gfSetOk_ = 0, gfSetNo_ = 0;
+std::vector<std::pair<std::uint32_t, std::uint32_t>> gfSet_;
+std::uint32_t gfSetGun_ = 0; std::string gfSetName_;
 void GfAsk() { gfAt_ = GetTickCount64() + 150; gfTry_ = 0; }
 void GfTick(std::uint64_t now) {
     GfDoTick(now);
     const std::uint32_t gun = SvInHand();
+    if (!gfSetName_.empty() && !gfDo_.stage) {
+        if (gun != gfSetGun_) { gfSet_.clear(); gfSetName_.clear(); WswSay("THE GUN CHANGED, STOPPED", 2500); }
+        else if (!gfSet_.empty()) { const auto n = gfSet_.front(); gfSet_.erase(gfSet_.begin()); GfSet(gun, n.first, n.second, gfSetName_, true); }
+        else {
+            char b[150]; std::snprintf(b, sizeof(b), "trainer: gun editor: %s on %08X: %d parts on, %d refused", gfSetName_.c_str(), gun, gfSetOk_, gfSetNo_); Log(b);
+            WswSay(gfSetNo_ ? std::to_string(gfSetNo_) + " PARTS OF " + gfSetName_ + " COULD NOT GO ON" : gfSetName_ + ": DONE", 3500);
+            gfSetName_.clear();
+        }
+    }
     if (gun != gfGun_) {
         gfGun_ = gun; gfOrig_.clear(); GfAsk();
         const int cls = gun ? SvClass(gun) : 0;
@@ -197,17 +210,49 @@ void GfApply(std::size_t tab, std::uint32_t slot, std::uint32_t hash) {
     if (gfDo_.stage) return;
     if (gun != wepSlotsFor_ || tab >= wepSlotIds_.size() || wepSlotIds_[tab] != slot) { WswSay("THE GUN CHANGED, PICK AGAIN", 2500); GfAsk(); return; }
     if (hash && GfSlotOf(hash)) slot = GfSlotOf(hash);
+    GfSet(gun, slot, hash, wepSlotNames_[tab], false);
+}
+static bool GfNeed(std::uint32_t slot) {
+    if (const GfSlotName* i = GfSlotInfo(slot)) return i->need;
+    return slot == 0x05F45B6Au || slot == 0x668EAB4Fu || slot == 0x81AF9EB2u || slot == 0x38E45E65u;
+}
+void GfUnique(std::uint32_t item, std::uint32_t hash, bool all) {
+    const std::uint32_t gun = SvInHand();
+    if (gfDo_.stage || !gfSetName_.empty()) return;
+    for (const UniqueSet& u : kUniqueSets) if (u.item == item) {
+        if (gun != u.base) { WswSay("THE GUN CHANGED, PICK AGAIN", 2500); GfAsk(); return; }
+        for (int i = 0; i < u.count; ++i) {
+            const UniquePart& p = kUniqueParts[u.first + i];
+            if (!all && p.hash != hash) continue;
+            if (GfSlotOf(p.hash) != p.slot) { char b[110]; std::snprintf(b, sizeof(b), "trainer: gun editor: %08X %s: slot %08X, the game says %08X", p.hash, p.label, p.slot, GfSlotOf(p.hash)); Log(b); if (!all) WswSay("THIS PART IS NOT IN YOUR GAME", 3000); continue; }
+            if (!all) { GfSet(gun, p.slot, hash, p.label, false); return; }
+            gfSet_.emplace_back(p.slot, p.hash);
+        }
+        if (!all || gfSet_.empty()) return;
+        for (const auto& r : kRareWeapons) if (r.item == item) gfSetName_ = NiceName(r.name, true);
+        if (gfSetName_.empty()) gfSetName_ = "UNIQUE";
+        gfSetGun_ = gun; gfSetOk_ = gfSetNo_ = 0;
+        return;
+    }
+}
+void GfMine() {
+    if (gfDo_.stage || !gfSetName_.empty()) return;
+    if (gfOrig_.empty()) { WswSay("NOTHING WAS CHANGED ON THIS GUN", 2500); return; }
+    for (const auto& [slot, part] : gfOrig_) gfSet_.emplace_back(slot, 0u);
+    gfSetName_ = "YOUR OWN PARTS"; gfSetGun_ = SvInHand(); gfSetOk_ = gfSetNo_ = 0;
+}
+void GfSet(std::uint32_t gun, std::uint32_t slot, std::uint32_t hash, const std::string& tab, bool quiet) {
     std::vector<SvInst> body; int inv = 0;
     SvBodyNow(body, inv);
     const SvInst* me = GfHeld(body, gun);
-    if (!me || !me->obj) { WswSay("TAKE THE GUN IN YOUR HAND FIRST", 3000); return; }
+    if (!me || !me->obj) { gfSet_.clear(); gfSetName_.clear(); WswSay("TAKE THE GUN IN YOUR HAND FIRST", 3000); return; }
     const std::uint32_t asked = GfIn(me->ask, me->askSlots, slot), shown = GfIn(me->parts, me->slots, slot), cur = asked ? asked : shown;
     if (!gfOrig_.count(slot)) gfOrig_[slot] = cur;
-    const GfSlotName* info = GfSlotInfo(slot);
-    const bool need = info && info->need;
+    const bool need = GfNeed(slot);
     std::uint32_t orig = gfOrig_[slot];
-    if (!orig && need) for (std::uint32_t h : wepSlotComps_[tab]) if (std::strstr(WepModName(h), "Standard")) { orig = h; break; }
-    GfDo j; j.gun = gun; j.slot = slot; j.tab = wepSlotNames_[tab]; j.old = shown ? cur : orig;
+    if (!orig && need) for (std::size_t t = 0; t < wepSlotIds_.size(); ++t) if (wepSlotIds_[t] == slot) for (std::uint32_t h : wepSlotComps_[t]) if (std::strstr(WepModName(h), "Standard")) { orig = h; break; }
+    GfDo j; j.gun = gun; j.slot = slot; j.tab = tab; j.quiet = quiet; j.old = shown ? cur : orig;
+    if (quiet && (hash ? shown == hash || asked == hash : shown == orig)) { ++gfSetOk_; return; }
     if (!hash) j.want = orig, j.say = j.tab + ": BACK TO THE ORIGINAL";
     else if (shown && (asked == hash || shown == hash)) {
         if (need && (!orig || orig == hash)) { WswSay("THIS GUN NEEDS ONE, PICK ANOTHER " + j.tab, 3000); return; }

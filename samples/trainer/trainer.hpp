@@ -166,6 +166,9 @@ struct GsOwn { std::array<unsigned char, 16> id; bool yes; };
 inline std::mutex gsOwnMx;
 inline std::vector<GsOwn> gsOwn;
 inline std::array<unsigned char, 16> gsShowId{};
+inline std::atomic<unsigned> gsShowGun{0}, gsPartLimit{0};
+inline void (*gsRename)(unsigned gun, const char* name) = nullptr;
+inline std::atomic<unsigned> gunLooks{0}, gunNone{0}, gunMany{0}, gunLast{0};
 inline std::atomic<unsigned> limItem[2] = {0u, 0u};
 inline std::atomic<unsigned long long> limEnd{0};
 inline std::atomic<const std::vector<unsigned>*> limSet{nullptr};
@@ -2672,6 +2675,39 @@ inline int GunEmptySlot(bool on) {
     } __except (1) { return -2; }
     return 1;
 }
+inline int GunShopScript(bool on) {
+    struct Edit { unsigned at, n; unsigned char own[11], nu[11]; };
+    static const Edit kEdit[6] = {
+        {0x8238FDu, 3, {0xD7, 0x32, 0x46}, {0xD7, 0x32, 0xE0}},
+        {0x7164BEu, 3, {0x20, 0xA6, 0xDF}, {0x20, 0xA6, 0xE0}},
+        {0x7D5AC8u, 3, {0xD7, 0x32, 0xD2}, {0xD7, 0x32, 0xE0}},
+        {0x6F5830u, 3, {0xD7, 0x32, 0xD2}, {0xD7, 0x32, 0xE0}},
+        {0x7C6B8Fu, 11, {0x87, 0xD0, 0x3E, 0x5D, 0xFD, 0xB1, 0xB3, 0x85, 0x96, 0xBC, 0x16}, {0x87, 0xD0, 0x87, 0xD0, 0x40, 0x0F, 0xAD, 0xC4, 0x69, 0x19, 0xD5}},
+        {0x5FDFF1u, 6, {0xD7, 0x32, 0xD2, 0xF4, 0x10, 0x94}, {0xD7, 0x32, 0xE0, 0x69, 0x19, 0xAD}},
+    };
+    static const struct { unsigned at, n; unsigned char is[8]; } kNear[7] = {
+        {0x8238F7u, 6, {0x7A, 0x08, 0xFB, 0x3C, 0x9D, 0xF1}}, {0x7164C1u, 4, {0x7A, 0x08, 0x19, 0xB7}}, {0x7D5ACBu, 7, {0xB3, 0xA2, 0x85, 0x9C, 0x45, 0xB6, 0xC1}},
+        {0x6F5833u, 7, {0xB3, 0xA2, 0x85, 0x9C, 0x45, 0xB6, 0xC1}}, {0x7C6BA9u, 7, {0xB1, 0xB3, 0x85, 0x55, 0x48, 0xBE, 0xC1}},
+        {0x5FDFEAu, 7, {0xB1, 0xB3, 0x85, 0x42, 0xD5, 0x05, 0xC1}}, {0x5FDFF7u, 8, {0x98, 0x9E, 0x12, 0xDD, 0x0B, 0x8D, 0xE6, 0xB7}}};
+    unsigned long long sz = 0;
+    unsigned char* b = TitleBase(&sz);
+    if (!b) return -2;
+    int changed = 0;
+    __try {
+        unsigned len = 0;
+        unsigned char* code = ModuleCode(b, 0x08D17348u, &len);
+        if (!code) return -1;
+        if (len < 0x823A00u) return -2;
+        for (const auto& k : kNear) if (std::memcmp(code + k.at, k.is, k.n) != 0) return -2;
+        for (const Edit& e : kEdit) if (std::memcmp(code + e.at, e.own, e.n) != 0 && std::memcmp(code + e.at, e.nu, e.n) != 0) return -2;
+        for (const Edit& e : kEdit) {
+            const unsigned char* want = on ? e.nu : e.own;
+            if (std::memcmp(code + e.at, want, e.n) == 0) continue;
+            std::memcpy(code + e.at, want, e.n), ++changed;
+        }
+    } __except (1) { return -2; }
+    return changed ? 1 : 0;
+}
 inline int VpSkipCheckpoint(bool on) {
     unsigned long long sz = 0;
     unsigned char* b = TitleBase(&sz);
@@ -3014,6 +3050,7 @@ struct HashName {
 #include "trainer_guncats.inc"
 #include "trainer_items.inc"
 #include "trainer_weaponmods.inc"
+#include "trainer_uniqueparts.inc"
 #include "trainer_weaponfits.inc"
 #include "trainer_itemnames.inc"
 #include "trainer_cosmetics_all.inc"
@@ -4030,6 +4067,30 @@ public:
             ge.Button(std::string("Gun: ") + CurGunLabel(), [this] { GfAsk(); WswSay("EDITING: " + CurGunLabel(), 2500); })
                 .Star(UniqueName(CurGunLabel()) ? 2 : 0)
                 .Hint("The weapon in your hands. Swap guns and the tabs update; press to re-read now.");
+            if (!wepSlotNames_.empty()) {
+                const long n = static_cast<long>(std::count_if(std::begin(kUniqueSets), std::end(kUniqueSets), [&](const UniqueSet& u) { return u.base == wepSlotsFor_; }));
+                if (n) {
+                    Page& up = menu.AddPage("Parts from uniques");
+                    up.Button("Back to my own parts", [this] { GfMine(); }).Hint("Puts back everything this gun had before you changed it here.");
+                    for (const UniqueSet& u : kUniqueSets) {
+                        if (u.base != wepSlotsFor_) continue;
+                        std::string name;
+                        for (const auto& r : kRareWeapons) if (r.item == u.item) name = NiceName(r.name, true);
+                        if (name.empty()) continue;
+                        Page& q = menu.AddPage(name);
+                        const std::uint32_t item = u.item;
+                        q.Button("Put on all of its parts", [this, item] { GfUnique(item, 0u, true); }).Hint("One after the other. Your gun stays the normal one, it only gets the parts.");
+                        for (int i = 0; i < u.count; ++i) {
+                            const UniquePart& p = kUniqueParts[u.first + i];
+                            const std::uint32_t h = p.hash;
+                            q.Button(p.label, [this, item, h] { GfUnique(item, h, false); }).Hint("Puts this part on the gun in your hands. Press it again to take it off.");
+                            if (p.slot == 0x0EE68BD5u) q.Hint("The colours of this unique, for the whole gun.");
+                        }
+                        up.Submenu(name, q).Star(2);
+                    }
+                    ge.Submenu("Parts from uniques  (" + std::to_string(n) + ")", up).Hint("Magazines, scopes, barrels, colours and more from the uniques made from this gun.");
+                }
+            }
             for (std::size_t s = 0; s < wepSlotNames_.size(); ++s) {
                 const std::string slot = wepSlotNames_[s];
                 const std::vector<std::uint32_t>& comps = wepSlotComps_[s];
@@ -7653,6 +7714,7 @@ private:
     void BuildWepNames() {
         if (!wepName_.empty()) return;
         for (const WepMod& m : kWepMods) wepName_.emplace(m.hash, m.name);
+        for (const UniquePart& p : kUniqueParts) wepName_.emplace(p.hash, p.label);
     }
     const char* WepModName(std::uint32_t h) { BuildWepNames(); auto it = wepName_.find(h); return it != wepName_.end() ? it->second : "(part)"; }
     std::unordered_map<std::string, std::uint32_t> slotApplied_;

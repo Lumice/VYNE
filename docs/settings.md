@@ -3,7 +3,7 @@
 - **Hotkeys**: put any feature, place, vehicle, weapon or button on a key, up to 3 keys held together, or 2 or more controller buttons held together. One switch turns all hotkeys off
 - **Keys of this menu**: change the keys for the menu, quick bar, preview browser, lighting report, favourites and hotkeys, and the controller buttons for them. **Reset Keys** puts them back
 - **Turn everything off**: switches off everything the menu has on and puts changed values back
-- **Save everything automatically**: every switch and slider you change is saved and comes back about 15 seconds after you start the game
+- **Save everything automatically**: on from the start. Every switch and slider you change is saved and comes back about 15 seconds after you start the game
 - **Save & Load: Menu settings**: save every switch and slider you changed, load it again, or load it at every start
 - **Save & Load: Cars**: the same page as Vehicle > Saved cars
 - **Save & Load: Weapon loadouts**: the same page as Weapons > Saved loadouts

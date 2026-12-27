@@ -57,6 +57,7 @@ Everything is free, and every gun can be changed without buying it first.
 - **Your Guns**: a tab with the guns you own, under headings such as Pistols
 - **Uniques**: a tab on every Modify page with the unique versions of that gun
 - Every part, skin and unique is unlocked while the shop is open
+- What you pick stays on your gun when you go back and when you leave the shop
 
 ## Weapon editor
 
@@ -68,6 +69,8 @@ Everything is free, and every gun can be changed without buying it first.
 ## Gun Editor
 
 Edits the gun in your hands. The tabs are the parts that fit that gun, such as barrels, sights, magazines and skins. Press a part to put it on, press it again to take it off.
+
+- **Parts from uniques**: pick a unique version of the gun in your hands, then put on single parts of it or all of them. **Back to my own parts** undoes it
 
 ## Saved loadouts
 

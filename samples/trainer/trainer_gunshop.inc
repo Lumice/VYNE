@@ -35,10 +35,14 @@ void GunShopOpen() {
         flag->store((*got)[2] ? 1 : 0);
     }).detach();
 }
+void GsScript(bool on) {
+    const int rc = vicat::GunShopScript(on);
+    if (rc) Log(std::string("trainer: gun shop: ") + (rc == 1 ? on ? "your changes stay on when you go back" : "the shop's own way again" : rc == -1 ? "its script is not there" : "its script is different, changes may not stay"));
+}
 void GunShopBack(const char* why) {
     if (wardhook::gunShopLists) wardhook::gunShopLists(nullptr);
     if (wardhook::gunShop.exchange(0)) {
-        char o[150]; std::snprintf(o, sizeof(o), "trainer: gun shop: your own copies recognised %u times, limits of one gun lifted %u times", wardhook::gsOwnUsed.exchange(0), wardhook::gsLimitUsed.exchange(0)); Log(o);
+        char o[150]; std::snprintf(o, sizeof(o), "trainer: gun shop: your own copies recognised %u times, limits of one lifted %u times (%u for parts)", wardhook::gsOwnUsed.exchange(0), wardhook::gsLimitUsed.exchange(0), wardhook::gsPartLimit.exchange(0)); Log(o);
         if (wardhook::waitBack) wardhook::waitBack();
         if (wardhook::shopClosed) wardhook::shopClosed();
     }
@@ -51,7 +55,7 @@ void GunShopTick() {
     GunShopAfter(now);
     if (!gsStage_) return;
     if (gsStage_ == 4) {
-        if (now >= gsUntil_) gsStage_ = 0, wardhook::gsRun.store(0);
+        if (now >= gsUntil_) { gsStage_ = 0, wardhook::gsRun.store(0); GsScript(false); }
         return;
     }
     if (gsStage_ == 1) {
@@ -84,6 +88,7 @@ void GunShopTick() {
         std::memcpy(w, v, sizeof(w));
         wardhook::gsX.store(w[0]), wardhook::gsY.store(w[1]), wardhook::gsZ.store(w[2]), wardhook::gsH.store(w[3]);
         wardhook::gsHair.store(p[0]), wardhook::gsList.store(p[1]), wardhook::gsOwner.store(p[2]);
+        GsScript(true);
         gsSeen_ = false, gsLast_ = 0xFFFFFFFFu, gsStage_ = 2, gsUntil_ = now + 20000;
         wardhook::gsDone.store(0), wardhook::gsRun.store(1), wardhook::gsAsk.store(1);
         wardhook::menuClose.store(true);

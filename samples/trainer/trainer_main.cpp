@@ -4620,8 +4620,10 @@ void GunAsk(void* ctx) {
     }
     const std::vector<unsigned long long> ts = vicat::StackThreads();
     unsigned root = 0, fl = 0;
-    if (ts.size() != 1) return;
+    wardhook::gunLooks.fetch_add(1, std::memory_order_relaxed);
+    if (ts.size() != 1) { (ts.empty() ? wardhook::gunNone : wardhook::gunMany).fetch_add(1, std::memory_order_relaxed); return; }
     vicat::ThreadCheck(ts[0], &root);
+    wardhook::gunLast.store(root, std::memory_order_relaxed);
     if (root != 0x5B5EEFFEu) return;
     const unsigned long long obj = wardhook::gunObj.exchange(0), prog = wardhook::gunProg.load();
     if (!obj) return;
@@ -5543,7 +5545,9 @@ bool GunShopAnswer(int which, void (*orig)(void*), void* ctx) {
     if (!ok || !vicat::SnapRead(&r, c[1], 8)) return true;
     if (which == 2) {
         const int n = static_cast<int>(r);
-        if (n < 1 || n > 3 || !wardhook::gsGunOk || !wardhook::gsGunOk(static_cast<unsigned>(a[1]))) return true;
+        const bool gun = wardhook::gsGunOk && wardhook::gsGunOk(static_cast<unsigned>(a[1]));
+        if (n < 1 || n > 3 || (!gun && !(wardhook::gsItem && wardhook::gsItem(static_cast<unsigned>(a[1]))))) return true;
+        if (!gun) wardhook::gsPartLimit.fetch_add(1, std::memory_order_relaxed);
         const unsigned long long many = 99;
         vicat::SnapWrite(c[1], &many, 8);
         wardhook::gsLimitUsed.fetch_add(1, std::memory_order_relaxed);
@@ -5607,6 +5611,17 @@ template <int N> void ItemTrace(void* ctx) {
             return;
         }
     }
+    static const bool isSale = std::strcmp(g_tn[N].name, "_INVENTORY_VALIDATE_ITEM_LIST") == 0;
+    if (isSale && wardhook::gunShop.load(std::memory_order_relaxed)) {
+        static std::atomic<int> left{60};
+        g_tnOrig[N](ctx);
+        unsigned long long sc[2] = {}, sr = 0;
+        if (vicat::SnapRead(sc, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(&sr, sc[1], 8) && left.fetch_sub(1) > 0) {
+            char sb[110]; std::snprintf(sb, sizeof(sb), "trainer: gun shop: purchase checked by the game, answer %08X%s", static_cast<unsigned>(sr), static_cast<unsigned>(sr) ? " = refused" : " = fine");
+            shvi::api()->log(sb);
+        }
+        return;
+    }
     {
         static std::atomic<unsigned> was{0};
         const unsigned g = wardhook::shopRecGen.load(std::memory_order_relaxed);
@@ -5628,6 +5643,20 @@ template <int N> void ItemTrace(void* ctx) {
     if (isMore) {
         unsigned long long mc[2] = {}, ma = 0;
         g_tnOrig[N](ctx);
+        if (!mechOpen && wardhook::gunShop.load(std::memory_order_relaxed)) {
+            static const bool flag = std::strcmp(g_tn[N].name, "UNLOCK_IS_UNLOCK_FLAG_SET") == 0;
+            static std::atomic<unsigned> said[48] = {};
+            unsigned long long sc[2] = {}, sa = 0, sr = 1;
+            if (flag && vicat::SnapRead(sc, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(&sa, sc[0], 8) && vicat::SnapRead(&sr, sc[1], 8) && !(sr & 0xFF))
+                for (auto& s : said) {
+                    unsigned none = 0;
+                    if (s.load() == static_cast<unsigned>(sa)) break;
+                    if (!s.compare_exchange_strong(none, static_cast<unsigned>(sa))) continue;
+                    char sb[110]; std::snprintf(sb, sizeof(sb), "trainer: gun shop: %08X is locked, the shop will not sell anything with it", static_cast<unsigned>(sa));
+                    shvi::api()->log(sb);
+                    break;
+                }
+        }
         if (!(mechOpen || wardhook::shopScreen.load(std::memory_order_relaxed)) || !vicat::SnapRead(mc, reinterpret_cast<unsigned long long>(ctx), 16) ||
             !vicat::SnapRead(&ma, mc[0], 8) || !vicat::Plausible(mc[1]) || !(wardtabs::ShopItem(static_cast<unsigned>(ma)) || mechOpen))
             return;
@@ -6577,7 +6606,7 @@ void InstallWardHooks() {
         wardhook::waitBack = &WaitRestore;
         wardhook::keepOutfits = &KeepOutfits;
         wardhook::gunShopLists = &wardtabs::GunShopLists;
-        wardhook::gsItem = &wardtabs::GunShopItem, wardhook::gsGunOk = &wardtabs::GunShopGun;
+        wardhook::gsItem = &wardtabs::GunShopItem, wardhook::gsGunOk = &wardtabs::GunShopGun, wardhook::gsRename = &wardtabs::GunShopRename;
     }
     MechHooks(base, size);
     MechSizeInstall(base, size);
