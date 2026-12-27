@@ -32,6 +32,8 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 3. It lists the emulators it finds. Type the number of yours, paste or drag its folder, or type B to browse.
 4. Start the game the way you always do and press **F4** for the menu. **F5** is the quick bar.
 
+You can also download only `INSTALL-VYNE.cmd` from Releases and double-click it: it gets the rest by itself.
+
 **LMB:** pick the folder that has `larp-launcher.exe` in it. In the LMB launcher, leave **Clean Session** off, because it starts the game without mods.
 
 **Updating:** close the game and run `INSTALL-VYNE.cmd` again. Your settings stay.
