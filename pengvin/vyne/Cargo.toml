@@ -1,0 +1,59 @@
+# VYNE (GPL-3.0, Anh, the repository around this folder), a trainer for the title, as a PengVIn mod on the native Linux
+# Mod ABI v1: build.rs compiles its C++, the ScriptHook VI host in port/ and the Win32 stand-ins
+# in compat/, and the Rust in src/ carries them over HostApi.
+[package]
+name = "vyne"
+description = "VYNE, a trainer for the title, as a PengVIn mod"
+version = "1.0.2-pengvin.1"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later AND MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pengvin-mod = { path = "crates/pengvin-mod" }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+
+[build-dependencies]
+cc = { version = "1.11.3", features = ["parallel"] }
+
+[dev-dependencies]
+object = { version = "0.41.0", default-features = false, features = ["read_core", "pe", "coff", "archive", "std", "elf"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "allow"
+mem_forget = "warn"
+lossy_float_literal = "warn"
+unchecked_time_subtraction = "warn"
+map_err_ignore = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+let_underscore_future = "warn"
+
+[profile.release]
+debug = "line-tables-only"
+lto = "thin"
+
+[profile.quick]
+inherits = "release"
+lto = "off"
+incremental = true
+
+[workspace]
+
+# For crates/pengvin-mod, a copy of the one in pengvin-community-mods.
+[workspace.package]
+version = "0.2.3"
+edition = "2024"
+publish = false
+
+[workspace.lints]

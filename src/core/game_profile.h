@@ -2,6 +2,7 @@
 #include "game_ready.h"
 #include "invoker.h"
 #include "native_context.h"
+#include "shvi/shvi.h"
 #include "online_guard.h"
 #include "pattern.h"
 #include "pe.h"
@@ -52,6 +53,8 @@ public:
     virtual std::uint64_t* GlobalPtr(std::int32_t  ) { return nullptr; }
 
     virtual int WorldGetAll(std::uint32_t  , std::uint64_t*  , int  ) { return -4; }
+    virtual int WorldFind(std::uint32_t  , const float*  , float  , std::uint64_t  , shvi_entity_info*  , int  ) { return -4; }
+    virtual bool WorldRef(std::uint32_t  , const shvi_entity_info&  , std::uint64_t*  ) { return false; }
     virtual void* EntityPtr(const std::uint64_t*  ) { return nullptr; }
 
     virtual void* StaticPtr(std::uint32_t  , std::uint32_t  , std::uint32_t  ) { return nullptr; }

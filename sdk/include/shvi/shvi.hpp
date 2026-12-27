@@ -85,6 +85,14 @@ inline int world_get_all(std::uint32_t kind, shvi_entity_ref* out, int max) {
     const shvi_api* a = api();
     return SHVI_API_HAS(a, world_get_all) ? a->world_get_all(kind, out, max) : SHVI_E_UNSUPPORTED;
 }
+inline int world_find(std::uint32_t kind, const float* at, float radius, std::uint64_t model, shvi_entity_info* out, int max) {
+    const shvi_api* a = api();
+    return SHVI_API_HAS(a, world_find) && a->world_find ? a->world_find(kind, at, radius, model, out, max) : SHVI_E_UNSUPPORTED;
+}
+inline bool world_ref(std::uint32_t kind, const shvi_entity_info& entity, shvi_entity_ref* out) {
+    const shvi_api* a = api();
+    return SHVI_API_HAS(a, world_ref) && a->world_ref && a->world_ref(kind, &entity, out) == 1;
+}
 inline void* entity_ptr(const shvi_entity_ref& ref) {
     const shvi_api* a = api();
     return SHVI_API_HAS(a, entity_ptr) ? a->entity_ptr(&ref) : nullptr;

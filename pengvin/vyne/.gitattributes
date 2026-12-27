@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# Lines of a patch that are only context end in a space.
+port/port.patch -text -whitespace
+LICENSE -text -whitespace

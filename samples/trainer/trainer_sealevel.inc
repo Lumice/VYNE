@@ -116,7 +116,7 @@ void SeaTick() {
     const bool blue = seaWet_ || (clear && clear->on && !seaOwn_ && !wardhook::seaLandMaps.load());
     if (blue != wardhook::seaClear.load() && mny::Base() && (!blue || (wardhook::seaClearInstall && wardhook::seaClearInstall()))) wardhook::seaClear.store(blue, std::memory_order_release);
     const Feature* lv = Find("sea.level");
-    if (!lv || (lv->f == 0 && seaNow_ == 0 && !seaMine_)) return;
+    if (!lv || (lv->f == 0 && seaNow_ == 0 && !seaMine_ && !seaWet_ && !seaLit_)) return;
     const Feature* sp = Find("sea.speed"); const Feature* land = Find("sea.land");
     const float step = sp && sp->f > 0 ? std::max(sp->f, std::fabs(lv->f - seaNow_) / 8.0f) * dt : 1000.0f;
     seaNow_ += std::clamp(lv->f - seaNow_, -step, step);

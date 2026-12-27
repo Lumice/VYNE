@@ -296,6 +296,18 @@ int ApiWorldGetAll(std::uint32_t kind, shvi_entity_ref* out, int max) {
     static_assert(sizeof(shvi_entity_ref) == 2 * sizeof(std::uint64_t));
     return g->profile->WorldGetAll(kind, reinterpret_cast<std::uint64_t*>(out), max);
 }
+int ApiWorldFind(std::uint32_t kind, const float* at, float radius, std::uint64_t model, shvi_entity_info* out, int max) {
+    if (!g || !g->profile || max < 0 || (max > 0 && !out)) return SHVI_E_INVALID_ARG;
+    if (g->guard.Latched()) return SHVI_E_BLOCKED;
+    if (!InGameCallback("world_find")) return SHVI_E_NOT_READY;
+    return g->profile->WorldFind(kind, at, radius, model, out, max);
+}
+int ApiWorldRef(std::uint32_t kind, const shvi_entity_info* entity, shvi_entity_ref* out) {
+    if (!g || !g->profile || !entity || !out) return SHVI_E_INVALID_ARG;
+    if (g->guard.Latched()) return SHVI_E_BLOCKED;
+    if (!InGameCallback("world_ref")) return SHVI_E_NOT_READY;
+    return g->profile->WorldRef(kind, *entity, reinterpret_cast<std::uint64_t*>(out)) ? 1 : 0;
+}
 void* ApiEntityPtr(const shvi_entity_ref* ref) {
     if (!g || !g->profile || !ref || g->guard.Latched()) return nullptr;
     if (!InGameCallback("entity_ptr")) return nullptr;
@@ -415,6 +427,7 @@ const shvi_api g_api = {
     ApiNativeExists,
     ApiScriptFunctionCall,
     ApiScriptObjectPin, ApiScriptObjectUnpin,
+    ApiWorldFind, ApiWorldRef,
 };
 
 std::string Narrow(const std::wstring& w) {

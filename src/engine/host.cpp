@@ -99,6 +99,8 @@ struct HostAbi {
     }
 
     static int WorldGetAll(std::uint32_t, shvi_entity_ref*, int) { return SHVI_E_UNSUPPORTED; }
+    static int WorldFind(std::uint32_t, const float*, float, std::uint64_t, shvi_entity_info*, int) { return SHVI_E_UNSUPPORTED; }
+    static int WorldRef(std::uint32_t, const shvi_entity_info*, shvi_entity_ref*) { return SHVI_E_UNSUPPORTED; }
     static void* EntityPtr(const shvi_entity_ref*) { return nullptr; }
     static void* StaticPtr(std::uint32_t, std::uint32_t, std::uint32_t) { return nullptr; }
     static int PresentRegister(shvi_present_fn, void*) { return SHVI_E_UNSUPPORTED; }
@@ -141,6 +143,8 @@ Host::Host(HostConfig cfg)
     api_.script_function_call = &HostAbi::ScriptFunctionCall;
     api_.script_object_pin = &HostAbi::ScriptObjectPin;
     api_.script_object_unpin = &HostAbi::ScriptObjectUnpin;
+    api_.world_find = &HostAbi::WorldFind;
+    api_.world_ref = &HostAbi::WorldRef;
 }
 
 Host::~Host() {

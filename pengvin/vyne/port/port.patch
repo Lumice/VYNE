@@ -1,0 +1,3382 @@
+--- a/samples/trainer/trainer.hpp
++++ b/samples/trainer/trainer.hpp
+@@ -8,6 +8,7 @@
+ #include <shvi/natives_full.hpp>
+ #include <shvi/shvi.hpp>
+ #include <shvi/ui.hpp>
++#include "vyne.h"
+ 
+ #include <algorithm>
+ #include <chrono>
+@@ -193,7 +194,7 @@
+ inline std::atomic<unsigned long long> nailsOff{0};
+ inline int (*shopEquipped)(unsigned) = nullptr;
+ inline bool (*shopBought)(unsigned) = nullptr;
+-inline std::atomic<void (__fastcall*)(unsigned)> nailNote{nullptr};
++inline std::atomic<void (*)(unsigned)> nailNote{nullptr};
+ inline void (*nailTick)(bool male, unsigned long long lo, unsigned long long hi) = nullptr;
+ inline std::atomic<bool> shopMale{false};
+ inline bool (*makeupPart)(unsigned kit) = nullptr;
+@@ -699,7 +700,7 @@
+         *reinterpret_cast<unsigned*>(compReq + 40) = compHash;
+         static const int slots[6] = {0, 1, 2, 3, 9, 10};
+         if (haveLock) lockFn(mutex);
+-        VY_TRY {
++        VY_TRY_THEN {
+             for (int s = 0; s < 6; ++s) {
+                 alignas(16) unsigned char guid[16] = {};
+                 if (!getEnt(guid, ped, slots[s])) continue;
+@@ -707,7 +708,7 @@
+                 if (!any) continue;
+                 if (addComp(guid, compReq)) applied = 1;
+             }
+-        } __finally { if (haveLock) unlockFn(mutex); }
++        } VY_THEN { if (haveLock) unlockFn(mutex); } VY_THEN_END
+         return applied;
+     } VY_EXCEPT (1) { return applied ? applied : -1; }
+ }
+@@ -730,7 +731,7 @@
+         auto remComp = reinterpret_cast<char(__fastcall*)(void*, unsigned)>(base + 0x04AA4F10u);
+         static const int slots[6] = {0, 1, 2, 3, 9, 10};
+         if (haveLock) lockFn(mutex);
+-        VY_TRY {
++        VY_TRY_THEN {
+             for (int s = 0; s < 6; ++s) {
+                 alignas(16) unsigned char guid[16] = {};
+                 if (!getEnt(guid, ped, slots[s])) continue;
+@@ -738,7 +739,7 @@
+                 if (!any) continue;
+                 if (remComp(guid, compHash)) done = 1;
+             }
+-        } __finally { if (haveLock) unlockFn(mutex); }
++        } VY_THEN { if (haveLock) unlockFn(mutex); } VY_THEN_END
+         return done;
+     } VY_EXCEPT (1) { return done ? done : -1; }
+ }
+@@ -761,7 +762,7 @@
+         void* mutex = reinterpret_cast<void*>(base + 0x0AAD44E0u);
+         reinterpret_cast<void(__fastcall*)(void*)>(base + 0x00004B40u)(mutex);
+         int r = 1;
+-        VY_TRY {
++        VY_TRY_THEN {
+             void* manager = *reinterpret_cast<void**>(base + 0x0A922BD8u);
+             void* inv = manager ? reinterpret_cast<void*(__fastcall*)(void*, int)>(base + 0x00B44D50u)(manager, invId) : nullptr;
+             if (!inv) { r = -1; }
+@@ -784,9 +785,9 @@
+                     r = (id == none) ? 1 : 0;
+                 }
+             }
+-        } __finally {
++        } VY_THEN {
+             reinterpret_cast<void(__fastcall*)(void*)>(base + 0x04D9DAB0u)(mutex);
+-        }
++        } VY_THEN_END
+         return r;
+     } VY_EXCEPT (1) { return 4; }
+ }
+@@ -846,7 +847,7 @@
+     int id = -1;
+     VY_TRY {
+         lock(mtx);
+-        VY_TRY { id = worker(guid); } __finally { unlock(mtx); }
++        VY_TRY_THEN { id = worker(guid); } VY_THEN { unlock(mtx); } VY_THEN_END
+     } VY_EXCEPT (1) { return -1; }
+     return id;
+ }
+@@ -1196,7 +1197,7 @@
+ }
+ inline bool PageOk(unsigned long long p) {
+     struct E { unsigned long long page = 0; unsigned at = 0; bool ok = false; };
+-    static thread_local E t[1024];
++    static thread_local const std::unique_ptr<E[]> t(new E[1024]());  // not in the static TLS block
+     const unsigned long long page = p >> 12; const unsigned now = GetTickCount();
+     E& e = t[(page ^ (page >> 10)) & 1023];
+     if (e.page != page || now - e.at > 250) {
+@@ -1209,7 +1210,7 @@
+ inline bool QuietRead(void* d, unsigned long long p, size_t n) { return PageOk(p) && PageOk(p + n - 1) && SnapRead(d, p, n); }
+ inline bool PageHot(unsigned long long p) {
+     struct E { unsigned long long page = 0; unsigned at = 0; bool ok = false; };
+-    static thread_local E t[1024];
++    static thread_local const std::unique_ptr<E[]> t(new E[1024]());  // not in the static TLS block
+     static const bool can = GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32QueryWorkingSetEx") != nullptr;
+     if (!can) return true;
+     const unsigned long long page = p >> 12; const unsigned now = GetTickCount();
+@@ -1365,12 +1366,50 @@
+     return prog && SnapRead(&t, prog + 0x30, 8) && Plausible(t) && SnapRead(&n, prog + 0x28, 4) && index < n ? t + 0x88ull * index : 0;
+ }
+ using VmHits = std::vector<std::pair<unsigned long long, unsigned long long>>;
++// Where the title keeps its scripts' objects: the memory of a running script thread.
++inline unsigned long long ScriptHeapAt() {
++    static std::atomic<unsigned long long> kept{0};
++    if (const unsigned long long k = kept.load()) return k;
++    unsigned long long size = 0, table = 0;
++    const unsigned long long base = reinterpret_cast<unsigned long long>(TitleBase(&size));
++    unsigned short n = 0;
++    if (!base || !SnapRead(&n, base + 0x09DF7860u, 2) || !SnapRead(&table, base + 0x09DF7858u, 8) || !Plausible(table)) return 0;
++    for (unsigned i = 0; i < n && i < 1024; ++i) {
++        unsigned long long inst = 0, prog = 0;
++        unsigned char st = 0;
++        if (!SnapRead(&inst, table + 8ull * i, 8) || !Plausible(inst) || !SnapRead(&st, inst + 836, 1) || st < 1 || st > 3) continue;
++        if (!SnapRead(&prog, inst + 624, 8) || !Plausible(prog)) continue;
++        for (unsigned off = 0; off < 0x500; off += 8) {
++            unsigned long long p = 0, root = 0;
++            if (SnapRead(&p, inst + off, 8) && Plausible(p) && p != prog && SnapRead(&root, p + 0x20, 8) && root == prog) { kept.store(p); return p; }
++        }
++    }
++    return 0;
++}
++constexpr unsigned long long kScriptHeapNear = 0x10000000ull;
++// VirtualQuery for a search of all memory. PengVIn may keep what the title sees as plain memory on
++// the graphics card, where reading it takes minutes: that is answered as write-combined, which
++// these searches leave out. The scripts' own objects are searched wherever they are.
++inline size_t ScanQuery(unsigned long long a, MEMORY_BASIC_INFORMATION* m) {
++    if (!VirtualQuery(reinterpret_cast<const void*>(a), m, sizeof(*m))) return 0;
++    if (m->State != MEM_COMMIT) return sizeof(*m);
++    const unsigned long long heap = ScriptHeapAt(), lo = heap > kScriptHeapNear ? heap - kScriptHeapNear : 0, hi = heap ? heap + kScriptHeapNear : 0;
++    unsigned long long until = ~0ull;
++    if (a >= lo && a < hi) until = hi;
++    else {
++        if (vyGraphicsMemory(a, &until)) m->Protect |= PAGE_WRITECOMBINE;
++        if (a < lo) until = std::min(until, lo);
++    }
++    const unsigned long long end = std::min(until, reinterpret_cast<unsigned long long>(m->BaseAddress) + m->RegionSize);
++    m->BaseAddress = reinterpret_cast<void*>(a), m->RegionSize = end - a;
++    return sizeof(*m);
++}
+ inline void VmScanRange(unsigned long long a, unsigned long long to, const std::vector<unsigned long long>& types, VmHits& out) {
+     std::vector<unsigned long long> buf((1u << 20) / 8);
+     unsigned long long lo = ~0ull, hi = 0;
+     for (unsigned long long t : types) if (t) lo = std::min(lo, t), hi = std::max(hi, t);
+     MEMORY_BASIC_INFORMATION m{};
+-    while (hi && a < to && VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof(m))) {
++    while (hi && a < to && ScanQuery(a, &m)) {
+         const unsigned long long re = std::min(to, reinterpret_cast<unsigned long long>(m.BaseAddress) + m.RegionSize);
+         if (m.State == MEM_COMMIT && (m.Protect & 0xFF) == PAGE_READWRITE && !(m.Protect & (PAGE_GUARD | PAGE_WRITECOMBINE | PAGE_NOCACHE)))
+             for (unsigned long long q = a; q < re; q += buf.size() * 8) {
+@@ -1387,7 +1426,12 @@
+     }
+ }
+ inline VmHits VmScan(const std::vector<unsigned long long>& types, unsigned long long anchor) {
+-    static std::atomic<unsigned long long> window{0x280000000ull};
++    static std::atomic<unsigned long long> window{0};
++    const unsigned long long began = GetTickCount64();
++    if (!window.load()) {
++        const unsigned long long heap = ScriptHeapAt();
++        window.store(heap ? heap & ~0xFFFFFFFull : 0x280000000ull);
++    }
+     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+     std::vector<unsigned long long> all = types;
+     if (std::find(all.begin(), all.end(), anchor) == all.end()) all.push_back(anchor);
+@@ -1397,11 +1441,20 @@
+     VmScanRange(w > 0x110000000ull ? w - 0x10000000ull : 0x100000000ull, w + 0x20000000ull, all, out);
+     static std::atomic<unsigned long long> wideAt{0};
+     const unsigned long long now = GetTickCount64();
++    bool wide = false;
+     if (!has(out) && (!wideAt.load() || now - wideAt.load() > 60000)) {
+         wideAt.store(now);
++        wide = true;
+         out.clear();
+         VmScanRange(0x100000000ull, 0x2000000000ull, all, out);
+         for (const auto& e : out) if (e.second == anchor) { window.store(e.first & ~0xFFFFFFFull); break; }
++    }
++    static std::atomic<bool> said{false};
++    const unsigned long long took = GetTickCount64() - began;
++    if (!said.exchange(true) || wide || took > 1000) {
++        char b[160];
++        std::snprintf(b, sizeof(b), "trainer: script object search: %llu ms, %s, from %llX, %zu found", took, wide ? "all memory" : "script memory only", w, out.size());
++        shvi::api()->log(b);
+     }
+     return out;
+ }
+@@ -1409,7 +1462,7 @@
+     std::vector<unsigned char> buf(1u << 20);
+     unsigned long long a = from;
+     MEMORY_BASIC_INFORMATION m{};
+-    while (a < to && VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof(m))) {
++    while (a < to && ScanQuery(a, &m)) {
+         const unsigned long long re = reinterpret_cast<unsigned long long>(m.BaseAddress) + m.RegionSize;
+         const bool ok = m.State == MEM_COMMIT && (m.Protect & 0xFF) == PAGE_READWRITE &&
+                         !(m.Protect & (PAGE_GUARD | PAGE_WRITECOMBINE | PAGE_NOCACHE));
+@@ -1698,7 +1751,7 @@
+     int n = 0;
+     VY_TRY {
+         enter(lock);
+-        VY_TRY {
++        VY_TRY_THEN {
+             unsigned long long e = look(handle);
+             if (Plausible(e)) {
+                 unsigned c = *reinterpret_cast<unsigned*>(e + 76);
+@@ -1707,7 +1760,7 @@
+                 if (it)
+                     for (; n < static_cast<int>(c) && n < max; ++n) out[n] = it[n];
+             }
+-        } __finally { leave(lock); }
++        } VY_THEN { leave(lock); } VY_THEN_END
+     } VY_EXCEPT (1) { return -1; }
+     return n;
+ }
+@@ -1734,7 +1787,7 @@
+     bool ok = false;
+     VY_TRY {
+         enter(lock);
+-        VY_TRY {
++        VY_TRY_THEN {
+             const unsigned long long e = look(handle);
+             if (Plausible(e)) {
+                 unsigned c = *reinterpret_cast<unsigned*>(e + 76);
+@@ -1761,7 +1814,7 @@
+                 for (unsigned i = 0; lp && i < nl && i < 128; ++i) std::memcpy(r->l[r->nL++], lp + 12ull * i, 12);
+                 ok = true;
+             }
+-        } __finally { leave(lock); }
++        } VY_THEN { leave(lock); } VY_THEN_END
+     } VY_EXCEPT (1) { return false; }
+     return ok;
+ }
+@@ -1787,7 +1840,7 @@
+     struct List { unsigned cap, count; unsigned* data; };
+     VY_TRY {
+         enter(lock);
+-        VY_TRY {
++        VY_TRY_THEN {
+             if (keepBase) {
+                 const unsigned long long e0 = look(handle);
+                 if (Plausible(e0)) {
+@@ -1830,7 +1883,7 @@
+                     if (old) release(old, 0);
+                 }
+             }
+-        } __finally { leave(lock); }
++        } VY_THEN { leave(lock); } VY_THEN_END
+     } VY_EXCEPT (1) { return -1; }
+     return done;
+ }
+@@ -1955,9 +2008,7 @@
+     unsigned long long sz = 0;
+     unsigned char* base = TitleBase(&sz);
+     if (!at || !base) return false;
+-    unsigned char* cave = nullptr;
+-    for (unsigned long long off = (sz + 0xFFFF) & ~0xFFFFull; off < 0x60000000ull && !cave; off += 0x10000)
+-        cave = static_cast<unsigned char*>(VirtualAlloc(base + off, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
++    auto* cave = static_cast<unsigned char*>(pv_near_alloc(0x1000));
+     if (!cave) return false;
+     auto rel = [](unsigned char* from, unsigned char* to) { return static_cast<int>(to - from); };
+     unsigned char* slow = base + 0x015269A3;
+@@ -1971,18 +2022,13 @@
+     std::memcpy(c + n, a2, sizeof(a2)), n += sizeof(a2);
+     r = rel(cave + n + 4, back); std::memcpy(c + n, &r, 4), n += 4;
+     std::memcpy(cave, c, n);
+-    FlushInstructionCache(GetCurrentProcess(), cave, n);
++    if (!pv_near_seal_rx(cave, 0x1000)) { pv_near_free(cave); return false; }
+     unsigned char* site = base + 0x015269CB;
+     unsigned char j[13];
+     std::memset(j, 0x90, sizeof(j));
+     j[0] = 0xe9;
+     r = rel(site + 5, cave); std::memcpy(j + 1, &r, 4);
+-    DWORD old = 0;
+-    if (!VirtualProtect(site, sizeof(j), PAGE_EXECUTE_READWRITE, &old)) return false;
+-    std::memcpy(site + 5, j + 5, 8);
+-    std::memcpy(site, j, 5);
+-    VirtualProtect(site, sizeof(j), old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), site, sizeof(j));
++    if (!vyPatchCode(site, j, sizeof(j))) return false;
+     done = true;
+     return true;
+ }
+@@ -1994,9 +2040,7 @@
+     unsigned long long sz = 0;
+     unsigned char* base = TitleBase(&sz);
+     if (!at || !base) return false;
+-    unsigned char* cave = nullptr;
+-    for (unsigned long long off = (sz + 0xFFFF) & ~0xFFFFull; off < 0x60000000ull && !cave; off += 0x10000)
+-        cave = static_cast<unsigned char*>(VirtualAlloc(base + off, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
++    auto* cave = static_cast<unsigned char*>(pv_near_alloc(0x1000));
+     if (!cave) return false;
+     auto rel = [](unsigned char* from, unsigned char* to) { return static_cast<int>(to - from); };
+     unsigned char* set = base + 0x04A46D24;
+@@ -2012,17 +2056,12 @@
+     c[n++] = 0xe9;
+     r = rel(cave + n + 4, set); std::memcpy(c + n, &r, 4), n += 4;
+     std::memcpy(cave, c, n);
+-    FlushInstructionCache(GetCurrentProcess(), cave, n);
++    if (!pv_near_seal_rx(cave, 0x1000)) { pv_near_free(cave); return false; }
+     unsigned char j[sizeof(sig)];
+     std::memset(j, 0x90, sizeof(j));
+     j[0] = 0xe9;
+     r = rel(at + 5, cave); std::memcpy(j + 1, &r, 4);
+-    DWORD old = 0;
+-    if (!VirtualProtect(at, sizeof(j), PAGE_EXECUTE_READWRITE, &old)) return false;
+-    std::memcpy(at + 5, j + 5, sizeof(j) - 5);
+-    std::memcpy(at, j, 5);
+-    VirtualProtect(at, sizeof(j), old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), at, sizeof(j));
++    if (!vyPatchCode(at, j, sizeof(j))) return false;
+     done = true;
+     return true;
+ }
+@@ -2035,9 +2074,7 @@
+     unsigned long long sz = 0;
+     unsigned char* base = TitleBase(&sz);
+     if (!at || !base) return false;
+-    unsigned char* cave = nullptr;
+-    for (unsigned long long off = (sz + 0xFFFF) & ~0xFFFFull; off < 0x60000000ull && !cave; off += 0x10000)
+-        cave = static_cast<unsigned char*>(VirtualAlloc(base + off, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
++    auto* cave = static_cast<unsigned char*>(pv_near_alloc(0x1000));
+     if (!cave) return false;
+     auto rel = [](unsigned char* from, unsigned char* to) { return static_cast<int>(to - from); };
+     unsigned char* cont = base + 0x01EC8C47;
+@@ -2055,17 +2092,12 @@
+     c[n++] = 0xe9;
+     r = rel(cave + n + 4, cont); std::memcpy(c + n, &r, 4), n += 4;
+     std::memcpy(cave, c, n);
+-    FlushInstructionCache(GetCurrentProcess(), cave, n);
++    if (!pv_near_seal_rx(cave, 0x1000)) { pv_near_free(cave); return false; }
+     unsigned char j[sizeof(sig)];
+     std::memset(j, 0x90, sizeof(j));
+     j[0] = 0xe9;
+     r = rel(at + 5, cave); std::memcpy(j + 1, &r, 4);
+-    DWORD old = 0;
+-    if (!VirtualProtect(at, sizeof(j), PAGE_EXECUTE_READWRITE, &old)) return false;
+-    std::memcpy(at + 5, j + 5, sizeof(j) - 5);
+-    std::memcpy(at, j, 5);
+-    VirtualProtect(at, sizeof(j), old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), at, sizeof(j));
++    if (!vyPatchCode(at, j, sizeof(j))) return false;
+     done = true;
+     return true;
+ }
+@@ -2078,9 +2110,7 @@
+     unsigned long long sz = 0;
+     unsigned char* base = TitleBase(&sz);
+     if (!at || !base || !sz) return false;
+-    unsigned char* cave = nullptr;
+-    for (unsigned long long off = (sz + 0xFFFF) & ~0xFFFFull; off < 0x60000000ull && !cave; off += 0x10000)
+-        cave = static_cast<unsigned char*>(VirtualAlloc(base + off, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
++    auto* cave = static_cast<unsigned char*>(pv_near_alloc(0x1000));
+     if (!cave) return false;
+     auto rel = [](unsigned char* from, unsigned char* to) { return static_cast<int>(to - from); };
+     unsigned char* cont = base + 0x005FAF26;
+@@ -2102,17 +2132,12 @@
+     put({0x48, 0x39, 0xd1}); jcc(0x83, exitp);
+     c[n++] = 0xe9; { int r = rel(cave + n + 4, cont); std::memcpy(c + n, &r, 4), n += 4; }
+     std::memcpy(cave, c, n);
+-    FlushInstructionCache(GetCurrentProcess(), cave, n);
++    if (!pv_near_seal_rx(cave, 0x1000)) { pv_near_free(cave); return false; }
+     unsigned char j[sizeof(sig)];
+     std::memset(j, 0x90, sizeof(j));
+     j[0] = 0xe9;
+     int r = rel(at + 5, cave); std::memcpy(j + 1, &r, 4);
+-    DWORD old = 0;
+-    if (!VirtualProtect(at, sizeof(j), PAGE_EXECUTE_READWRITE, &old)) return false;
+-    std::memcpy(at + 5, j + 5, sizeof(j) - 5);
+-    std::memcpy(at, j, 5);
+-    VirtualProtect(at, sizeof(j), old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), at, sizeof(j));
++    if (!vyPatchCode(at, j, sizeof(j))) return false;
+     done = true;
+     return true;
+ }
+@@ -2123,11 +2148,7 @@
+     unsigned char* j = at + sizeof(sig);
+     const unsigned char want[2] = {static_cast<unsigned char>(on ? 0x90 : 0x73), static_cast<unsigned char>(on ? 0x90 : 0x61)};
+     if (!(j[0] == 0x73 && j[1] == 0x61) && !(j[0] == 0x90 && j[1] == 0x90)) return false;
+-    DWORD old = 0;
+-    if (!VirtualProtect(j, 2, PAGE_EXECUTE_READWRITE, &old)) return false;
+-    j[0] = want[0], j[1] = want[1];
+-    VirtualProtect(j, 2, old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), j, 2);
++    if (!vyPatchCode(j, want, 2)) return false;
+     return true;
+ }
+ struct BrainSave { unsigned long long at; unsigned char bytes[0x128]; };
+@@ -2234,11 +2255,7 @@
+     if (!at) return false;
+     unsigned char* j = at + sizeof(sig);
+     if (std::memcmp(j, orig, 17) != 0 && std::memcmp(j, mine, 17) != 0) return false;
+-    DWORD old = 0;
+-    if (!VirtualProtect(j, 17, PAGE_EXECUTE_READWRITE, &old)) return false;
+-    std::memcpy(j, on ? mine : orig, 17);
+-    VirtualProtect(j, 17, old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), j, 17);
++    if (!vyPatchCode(j, on ? mine : orig, 17)) return false;
+     return true;
+ }
+ inline int ModItemsSwitchedOff(bool on, char* said, size_t saidLen) {
+@@ -3194,6 +3211,7 @@
+     bool runBlocked = false;
+ };
+ 
++struct QuickCmd { const char* word; const char* list; const char* run; const char* label; int arg = 0; const char* also = ""; };
+ class Trainer {
+ public:
+     using Exists = std::function<bool(const char*)>;
+@@ -4690,8 +4708,8 @@
+         const Feature* wf = Find("weapon.wheelcycle");
+         if (!wf || !wf->on) return;
+         if (Feature* sa = Find("player.safearms"); sa && !sa->on) { sa->on = true; Log("trainer: wheel cycle: weapons anywhere switched on (wheel unlocked in safe areas)"); }
+-        struct PadState { unsigned long packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
+-        using GetFn = unsigned long(__stdcall*)(unsigned long, PadState*);
++        struct PadState { std::uint32_t packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
++        using GetFn = std::uint32_t(__stdcall*)(std::uint32_t, PadState*);
+         static GetFn get = nullptr;
+         static bool tried = false;
+         if (!tried) {
+@@ -6552,6 +6570,14 @@
+     Ref leo11Last_{};
+     std::uint64_t leo11Rest_ = 0, leo11Look_ = 0;
+     inline static std::atomic<int> gravWheel_{0};
++#ifdef VYNE_PENGVIN
++    // PengVIn gives the wheel in notches. The title keeps it, as it does with Windows' listener.
++    static void GravWheel(bool on) {
++        pv_listen_wheel(on);
++        if (on) gravWheel_.fetch_add(pv_take_wheel() * 120);
++        else gravWheel_.store(0);
++    }
++#else
+     inline static HHOOK gravHook_ = nullptr;
+     static LRESULT CALLBACK GravWheelProc(int code, WPARAM w, LPARAM l) {
+         if (code == HC_ACTION && w == PM_REMOVE) {
+@@ -6575,6 +6601,7 @@
+         static bool said = false;
+         if (!said) said = true, Log(gravHook_ ? "trainer: gravity gun: scroll wheel: listening" : "trainer: gravity gun: scroll wheel: Windows refused the listener");
+     }
++#endif
+     std::uint64_t leo11At_ = 0, leo11WheelAt_ = 0;
+     static constexpr float kGravNear = 5.0f, kGravFar = 40.0f;
+     static bool GravKeeps(std::uint32_t h) {
+@@ -6906,10 +6933,10 @@
+                 if (GetSystemDirectoryW(p, MAX_PATH)) m = LoadLibraryW((std::wstring(p) + L"\\nvml.dll").c_str());
+             }
+             if (m) {
+-                auto init = reinterpret_cast<int (__fastcall*)()>(GetProcAddress(m, "nvmlInit_v2"));
+-                auto byIndex = reinterpret_cast<int (__fastcall*)(unsigned, void**)>(GetProcAddress(m, "nvmlDeviceGetHandleByIndex_v2"));
+-                leo8Nvml_.temp = reinterpret_cast<int (__fastcall*)(void*, int, unsigned*)>(GetProcAddress(m, "nvmlDeviceGetTemperature"));
+-                leo8Nvml_.fan = reinterpret_cast<int (__fastcall*)(void*, unsigned*)>(GetProcAddress(m, "nvmlDeviceGetFanSpeed"));
++                auto init = reinterpret_cast<int (*)()>(GetProcAddress(m, "nvmlInit_v2"));
++                auto byIndex = reinterpret_cast<int (*)(unsigned, void**)>(GetProcAddress(m, "nvmlDeviceGetHandleByIndex_v2"));
++                leo8Nvml_.temp = reinterpret_cast<int (*)(void*, int, unsigned*)>(GetProcAddress(m, "nvmlDeviceGetTemperature"));
++                leo8Nvml_.fan = reinterpret_cast<int (*)(void*, unsigned*)>(GetProcAddress(m, "nvmlDeviceGetFanSpeed"));
+                 if (!init || !byIndex || init() != 0 || byIndex(0, &leo8Nvml_.dev) != 0) leo8Nvml_.dev = nullptr;
+             }
+             Log(leo8Nvml_.dev ? "trainer: overlay: NVML found, GPU temperature shown" : "trainer: overlay: NVML not available, no GPU temperature");
+@@ -10437,7 +10464,7 @@
+             });
+         });
+         if (best.empty()) return false;
+-        std::ifstream in(best, std::ios::binary);
++        vyIfstream in(best, std::ios::binary);
+         char head[0x128] = {};
+         in.read(head, sizeof(head));
+         if (in.gcount() < 0x30 || std::memcmp(head, "ASAV", 4) != 0) return false;
+@@ -10472,7 +10499,7 @@
+     void SrWrite(const std::string& line) {
+         const std::string root = SrRoot();
+         if (root.empty()) return;
+-        std::ofstream out(root + "story-log.txt", std::ios::app);
++        vyOfstream out(root + "story-log.txt", std::ios::app);
+         const std::time_t now = std::time(nullptr);
+         char stamp[32] = {};
+         std::strftime(stamp, sizeof(stamp), "%m-%d %H:%M:%S", std::localtime(&now));
+@@ -11267,7 +11294,7 @@
+             static bool prev = false;
+             if (!f.on || c.inVehicle) { prev = false; return; }
+             if (cooldown > 0) --cooldown;
+-            using GetFn = unsigned long(__stdcall*)(unsigned long, void*);
++            using GetFn = std::uint32_t(__stdcall*)(std::uint32_t, void*);
+             static GetFn get = nullptr;
+             static bool tried = false;
+             if (!tried) {
+@@ -11275,9 +11302,9 @@
+                 for (const char* dll : {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"})
+                     if (HMODULE mod = LoadLibraryA(dll)) { get = reinterpret_cast<GetFn>(GetProcAddress(mod, "XInputGetState")); if (get) break; }
+             }
+-            struct { unsigned long packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; } ps{};
++            struct { std::uint32_t packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; } ps{};
+             bool atk = false;
+-            for (unsigned long i = 0; get && i < 4; ++i)
++            for (std::uint32_t i = 0; get && i < 4; ++i)
+                 if (get(i, &ps) == 0) { atk = ps.rt > 200 || (ps.buttons & 0x2000); break; }
+             DWORD pid = 0;
+             GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+@@ -12101,7 +12128,7 @@
+                        if (gravHeld && GravKeeps(h)) continue;
+                        A::ENABLE_CONTROL_ACTION(0, h, !gcHolding_ && !gravHeld); A::ENABLE_CONTROL_ACTION(2, h, !gcHolding_ && !gravHeld);
+                    }
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(VYNE_PENGVIN)
+                    if (gcHolding_) GcHoldBack(kOpenWheel);
+ #endif
+                    if (now >= flagsAt_ && exists_("GET_PED_CONFIG_FLAG")) {
+@@ -13397,8 +13424,8 @@
+             f.on = false;
+ #if defined(_WIN32) || defined(VYNE_PENGVIN)
+             namespace pa = phoneapp;
+-            struct PadState { unsigned long packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
+-            using GetFn = unsigned long(__stdcall*)(unsigned long, PadState*);
++            struct PadState { std::uint32_t packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
++            using GetFn = std::uint32_t(__stdcall*)(std::uint32_t, PadState*);
+             static GetFn get = nullptr;
+             static bool tried = false;
+             static unsigned short last = 0;
+@@ -13419,7 +13446,7 @@
+             }
+             PadState ps{};
+             bool have = false;
+-            for (unsigned long i = 0; get && i < 4 && !have; ++i) have = get(i, &ps) == 0;
++            for (std::uint32_t i = 0; get && i < 4 && !have; ++i) have = get(i, &ps) == 0;
+             const unsigned short b = have ? ps.buttons : 0;
+             const auto pressed = [&](unsigned short mask) { return (b & mask) && !(last & mask); };
+             enum : unsigned short { kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kR3 = 0x0080, kA = 0x1000, kB = 0x2000 };
+@@ -14214,7 +14241,7 @@
+             Vec3 p = A::GET_ENTITY_COORDS(c.Target(), true);
+             char name[64];
+             std::snprintf(name, sizeof(name), "My spot %d", ++savedLandmarks_);
+-            std::ofstream out(LandmarksPath(), std::ios::app);
++            vyOfstream out(LandmarksPath(), std::ios::app);
+             if (!out) { Log("trainer: landmarks.txt could not be written"); return; }
+             out << name << '|' << p.x << '|' << p.y << '|' << p.z << "\n";
+             landmarks_.push_back({name, p.x, p.y, p.z});
+@@ -14231,7 +14258,7 @@
+                    if (w.z == 0.0f) w.z = 40.0f;
+                    char name[64];
+                    std::snprintf(name, sizeof(name), "My spot %d (waypoint)", ++savedLandmarks_);
+-                   std::ofstream out(LandmarksPath(), std::ios::app);
++                   vyOfstream out(LandmarksPath(), std::ios::app);
+                    if (!out) { Log("trainer: landmarks.txt could not be written"); return; }
+                    out << name << '|' << w.x << '|' << w.y << '|' << w.z << "\n";
+                    landmarks_.push_back({name, w.x, w.y, w.z});
+@@ -14404,6 +14431,10 @@
+         Float(C::Misc, "misc.camshake", "Camera shake", {"SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE"}, 0.0f, 0.0f, 5.0f, 0.25f,
+               [](Ctx&, Feature& f) { A::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(f.f); });
+         Action(C::Misc, "menu.pics", "Take pictures of the menu", {}, [this](Ctx&, Feature&) {
++#ifdef VYNE_PENGVIN
++            Say("MENU PICTURES ARE NOT IN THE PENGVIN VERSION", 4000);
++            return;
++#endif
+ #ifndef SHVI_VO_ONLY
+             std::string d = SvRoot();
+             if (d.size() > 6) d.resize(d.size() - 6), wardhook::menuPicsDir = d + "pictures\\";
+@@ -14954,7 +14985,7 @@
+         };
+         landmarks_.assign(std::begin(kBuiltIn), std::end(kBuiltIn));
+         savedLandmarks_ = 0;
+-        std::ifstream in(LandmarksPath());
++        vyIfstream in(LandmarksPath());
+         for (std::string line; std::getline(in, line);) {
+             while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+             if (line.empty() || line[0] == '#') continue;
+@@ -15016,7 +15047,7 @@
+             unsigned long long a = 0x100000000ull;
+             const unsigned long long to = 0x2000000000ull;
+             MEMORY_BASIC_INFORMATION m{};
+-            while (a < to && list->size() < 64 && VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof(m))) {
++            while (a < to && list->size() < 64 && vicat::ScanQuery(a, &m)) {
+                 const unsigned long long re = reinterpret_cast<unsigned long long>(m.BaseAddress) + m.RegionSize;
+                 const bool ok = m.State == MEM_COMMIT && (m.Protect & 0xFF) == PAGE_READWRITE && !(m.Protect & (PAGE_GUARD | PAGE_WRITECOMBINE | PAGE_NOCACHE));
+                 if (ok)
+@@ -15065,12 +15096,7 @@
+ struct DismemberPatch { unsigned char* a = nullptr; unsigned char* b = nullptr; unsigned char oldA[5] = {}, oldB[2] = {}; bool on = false; };
+ static DismemberPatch& Dismember() { static DismemberPatch d; return d; }
+ static bool DismemberWrite(unsigned char* at, const unsigned char* bytes, size_t n) {
+-    DWORD old = 0;
+-    if (!VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+-    std::memcpy(at, bytes, n);
+-    VirtualProtect(at, n, old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), at, n);
+-    return true;
++    return vyPatchCode(at, bytes, n);
+ }
+ static const char* DismemberSet(bool on) {
+     DismemberPatch& d = Dismember();
+@@ -15261,7 +15287,7 @@
+                 std::vector<unsigned char> buf(1u << 20);
+                 unsigned long long a = 0x100000000ull;
+                 MEMORY_BASIC_INFORMATION m{};
+-                while (a < 0x2000000000ull && list->size() < 16 && VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof(m))) {
++                while (a < 0x2000000000ull && list->size() < 16 && vicat::ScanQuery(a, &m)) {
+                     const unsigned long long re = reinterpret_cast<unsigned long long>(m.BaseAddress) + m.RegionSize;
+                     if (m.State == MEM_COMMIT && (m.Protect & 0xFF) == PAGE_READWRITE && !(m.Protect & (PAGE_GUARD | PAGE_WRITECOMBINE | PAGE_NOCACHE)))
+                         for (unsigned long long q = a; q < re; q += buf.size()) {
+@@ -17243,7 +17269,7 @@
+         (void)nearest;
+         if (learned && !wardrobeModel_ && !wardCopyAt_ && false) {
+             wardrobeModel_ = learned, wardrobeModelRead_ = true;
+-            std::ofstream out(WardrobeModelPath());
++            vyOfstream out(WardrobeModelPath());
+             out << std::hex << learned << "\n";
+             flash_ = "WARDROBE LEARNED: F4 > PLAYER > WARDROBE HERE NOW WORKS ANYWHERE", flashUntil_ = GetTickCount64() + 6000;
+             std::snprintf(b, sizeof(b), "trainer: wardrobe learn: saved model 0x%llX", static_cast<unsigned long long>(learned));
+@@ -17527,7 +17553,7 @@
+         const std::uintmax_t size = std::filesystem::file_size(log, ec);
+         if (ec || (size == wearStashSize_ && rig == wearStashRig_)) return;
+         wearStashSize_ = size, wearStashRig_ = rig;
+-        std::ifstream f(log, std::ios::binary);
++        vyIfstream f(log, std::ios::binary);
+         const std::string key = std::string(rig == "fr1" ? "Lucia" : "Jason") + " requested=";
+         int style = 0;
+         for (std::string line; std::getline(f, line);)
+@@ -18940,7 +18966,6 @@
+         menu.SetCursor((rootSearchActive_ && !rootFilter_.empty()) ? (focusResults ? 1 : 0) : 0);
+     }
+ private:
+-    struct QuickCmd { const char* word; const char* list; const char* run; const char* label; int arg = 0; const char* also = ""; };
+     static constexpr QuickCmd kQuick[] = {
+         {"spawnveh", "spawn.model", "spawn.vehicle", "spawnveh <vehicle name>   [spawn any vehicle, jets too]", 2, "sv spawncar spawnvehicle"},
+         {"spawnped", "spawn.pedmodel", "spawn.ped", "spawnped <ped name> <version> <how many>   [chase 3 5 = version 3, five of them; cop x5 = five cops]", 2, "sp spawnnpc"},
+@@ -19186,7 +19211,7 @@
+         recentsLoaded_ = true;
+         const std::string p = RecentFile();
+         if (p.empty()) return;
+-        std::ifstream in(p);
++        vyIfstream in(p);
+         for (std::string l; std::getline(in, l) && recents_.size() < 30;) {
+             while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+             if (!l.empty()) recents_.push_back(l);
+@@ -19201,7 +19226,7 @@
+         if (recents_.size() > 30) recents_.resize(30);
+         const std::string p = RecentFile();
+         if (p.empty()) return;
+-        std::ofstream o(p);
++        vyOfstream o(p);
+         for (const auto& r : recents_) o << r << "\n";
+     }
+     std::string RecentName(int k) {
+--- a/samples/trainer/trainer_main.cpp
++++ b/samples/trainer/trainer_main.cpp
+@@ -108,9 +108,9 @@
+ 
+ struct Pad {
+ #if defined(_WIN32) || defined(VYNE_PENGVIN)
+-    struct State { unsigned long packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
++    struct State { std::uint32_t packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
+     struct EnginePad { unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
+-    using GetStateFn = unsigned long(__stdcall*)(unsigned long, State*);
++    using GetStateFn = std::uint32_t(__stdcall*)(std::uint32_t, State*);
+     GetStateFn get = nullptr;
+     bool tried = false;
+ #endif
+@@ -143,7 +143,7 @@
+         }
+         State s{};
+         bool have = false;
+-        for (unsigned long i = 0; get && i < 4 && !have; ++i) have = get(i, &s) == 0;
++        for (std::uint32_t i = 0; get && i < 4 && !have; ++i) have = get(i, &s) == 0;
+         if (!have) s = State{};
+         using EngineFn = unsigned(__cdecl*)(EnginePad*);
+         static const EngineFn engine = reinterpret_cast<EngineFn>(EngineExport("vyne_pad_state"));
+@@ -265,26 +265,13 @@
+ inline std::map<std::string, Img> g_imgs;
+ inline float g_aspect = 0.0f;
+ inline bool LoadPng(const std::wstring& path, Img& out) {
+-    IWICImagingFactory* f = nullptr;
+-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
+-    bool ok = false;
+-    IWICBitmapDecoder* dec = nullptr;
+-    IWICBitmapFrameDecode* fr = nullptr;
+-    IWICFormatConverter* cv = nullptr;
+-    UINT w = 0, h = 0;
+-    if (SUCCEEDED(f->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
+-        SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(f->CreateFormatConverter(&cv)) &&
+-        SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)) &&
+-        SUCCEEDED(cv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+-        out.w = static_cast<int>(w), out.h = static_cast<int>(h);
+-        out.px.resize(std::size_t(w) * h * 4);
+-        ok = SUCCEEDED(cv->CopyPixels(nullptr, w * 4, static_cast<UINT>(out.px.size()), out.px.data()));
+-    }
+-    if (cv) cv->Release();
+-    if (fr) fr->Release();
+-    if (dec) dec->Release();
+-    f->Release();
+-    return ok;
++    std::uint32_t w = 0, h = 0;
++    std::uint8_t* px = vyne_decode_image(std::string(path.begin(), path.end()).c_str(), &w, &h);
++    if (!px) return false;
++    out.w = static_cast<int>(w), out.h = static_cast<int>(h);
++    out.px.assign(px, px + std::size_t(w) * h * 4);
++    vyne_free_image(px, w, h);
++    return true;
+ }
+ inline void LoadAll(const std::string& shviDir) {
+     const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+@@ -370,7 +357,7 @@
+ }
+ inline void LoadCatalogue(const std::string& shviDir) {
+     g_dir = shviDir + "vyne\\vehicles\\";
+-    std::ifstream in(g_dir + "catalogue.json");
++    vyIfstream in(g_dir + "catalogue.json");
+     std::string j;
+     for (std::string line; std::getline(in, line);) { j += line; j += '\n'; }
+     for (const vyneknown::Car& c : vyneknown::kCars) {
+@@ -419,7 +406,7 @@
+     if (shvi::api() && shvi::api()->log) shvi::api()->log(msg.c_str());
+ }
+ inline void LoadStats(const std::string& shviDir) {
+-    std::ifstream in(g_dir + "stats.tsv");
++    vyIfstream in(g_dir + "stats.tsv");
+     if (!in) { in.open(shviDir + "vyne\\vehicles\\stats.tsv"); }
+     int n = 0;
+     std::string all;
+@@ -1058,7 +1045,7 @@
+     std::string path;
+     void Load(const std::string& dir) {
+         path = dir + "trainer_ui.txt";
+-        std::ifstream in(path);
++        vyIfstream in(path);
+         for (std::string k; in >> k;) {
+             int v = 0;
+             if (!(in >> v)) break;
+@@ -1071,7 +1058,7 @@
+         }
+     }
+     void Save() const {
+-        std::ofstream o(path);
++        vyOfstream o(path);
+         o << "look " << theme << "\nopacity " << opacity << "\nglow " << glow << "\ndescriptions " << descriptions << "\nchips " << chips
+           << "\nposition " << position << "\n";
+     }
+@@ -1100,7 +1087,7 @@
+ };
+ std::vector<AutoStep> LoadAutorun(const std::string& shviDir) {
+     std::vector<AutoStep> steps;
+-    std::ifstream in(shviDir + "trainer_autorun.txt");
++    vyIfstream in(shviDir + "trainer_autorun.txt");
+     for (std::string line; std::getline(in, line);) {
+         if (line.empty() || line[0] == '#') continue;
+         AutoStep st;
+@@ -1186,7 +1173,7 @@
+     void Step(trainer::Trainer& t, std::uint32_t now) {
+         if (queue.empty() && now - lastPoll > 500) {
+             lastPoll = now;
+-            std::ifstream in(path);
++            vyIfstream in(path);
+             if (!in) return;
+             for (std::string line; std::getline(in, line);) {
+                 while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+@@ -1196,7 +1183,7 @@
+                 else if (std::sscanf(line.c_str(), "%95s %63s", id, arg) >= 1) queue.emplace_back(id, arg);
+             }
+             in.close();
+-            std::remove(path.c_str());
++            DeleteFileA(path.c_str());
+         }
+         while (!queue.empty() && now >= resumeAt) {
+             auto [id, arg] = queue.front();
+@@ -1251,7 +1238,7 @@
+         t.RegisterRootEntry("Appearance", &ap, "Theme, opacity, glow and layout");
+     };
+     {
+-        std::ifstream in(shviDir + "trainer_models.txt");
++        vyIfstream in(shviDir + "trainer_models.txt");
+         std::vector<std::string> models;
+         for (std::string line; std::getline(in, line);) {
+             while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+@@ -1836,7 +1823,7 @@
+     }
+     return g_openOrig(app);
+ }
+-void WardPrompt(void* ctx) {
++void __fastcall WardPrompt(void* ctx) {
+     VY_TRY {
+         auto* args = *static_cast<std::uint64_t**>(ctx);
+         if (args) {
+@@ -1880,13 +1867,13 @@
+     }
+ }
+ template <int I>
+-void SceneDetour(void* ctx) {
++void __fastcall SceneDetour(void* ctx) {
+     SceneMove(ctx, I);
+     g_sceneOrig[I](ctx);
+ }
+ template <int... I>
+ void* SceneDetourAt(int i, std::integer_sequence<int, I...>) {
+-    void* table[] = {reinterpret_cast<void*>(&SceneDetour<I>)...};
++    void* table[] = {VY_DETOUR(SceneDetour<I>)...};
+     return table[i];
+ }
+ int InstallSceneHooks(unsigned char* base, unsigned long long size) {
+@@ -1895,7 +1882,7 @@
+         const SceneHook& h = kScene[i];
+         if (size < h.rva + 16 || std::memcmp(base + h.rva, h.bytes, sizeof(h.bytes)) != 0) continue;
+         void* det = SceneDetourAt(i, std::make_integer_sequence<int, kSceneCount>{});
+-        if (MH_CreateHook(base + h.rva, det, reinterpret_cast<void**>(&g_sceneOrig[i])) == MH_OK && vyhook::On(base + h.rva) == MH_OK)
++        if (MH_CreateHook(base + h.rva, det, VY_ORIG(g_sceneOrig[i])) == MH_OK && vyhook::On(base + h.rva) == MH_OK)
+             ++got;
+     }
+     return got;
+@@ -1943,7 +1930,7 @@
+     static const unsigned char kBytes[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01};
+     const unsigned long long rva = 0x1723320;
+     if (size < rva + 16 || std::memcmp(base + rva, kBytes, sizeof(kBytes)) != 0) { shvi::api()->log("trainer: movie hook: bytes differ (other game build): off"); return false; }
+-    const bool ok = MH_CreateHook(base + rva, reinterpret_cast<void*>(&Detour), reinterpret_cast<void**>(&g_orig)) == MH_OK && vyhook::On(base + rva) == MH_OK;
++    const bool ok = MH_CreateHook(base + rva, VY_DETOUR(Detour), VY_ORIG(g_orig)) == MH_OK && vyhook::On(base + rva) == MH_OK;
+     shvi::api()->log(ok ? "trainer: movie hook: on (logs every movie the game makes)" : "trainer: movie hook: could not hook");
+     return ok;
+ }
+@@ -2552,7 +2539,7 @@
+     const unsigned long long t = g_advTarget.load();
+     if (!on || !t || g_hooked) return;
+     g_hooked = true;
+-    const bool ok = MH_CreateHook(reinterpret_cast<void*>(t), reinterpret_cast<void*>(&AdvDetour), reinterpret_cast<void**>(&g_advOrig)) == MH_OK &&
++    const bool ok = MH_CreateHook(reinterpret_cast<void*>(t), VY_DETOUR(AdvDetour), VY_ORIG(g_advOrig)) == MH_OK &&
+                     vyhook::On(reinterpret_cast<void*>(t)) == MH_OK;
+     char b[160];
+     std::snprintf(b, sizeof(b), "phonetile: movie Advance (rva %llX) hook %s", t - reinterpret_cast<unsigned long long>(base), ok ? "on" : "FAILED");
+@@ -3065,7 +3052,7 @@
+ void ShopAsk(void* ctx);
+ void GsAsk(void* ctx);
+ template <int I>
+-void MechDetour(void* ctx) {
++void __fastcall MechDetour(void* ctx) {
+     if (wardhook::mechStuckAt.load(std::memory_order_relaxed) && !t_wardBusy) MechRecord();
+     if (I >= 4) {
+         if (!t_wardBusy) MechRecord();
+@@ -3079,13 +3066,13 @@
+ NativeFn g_camOrig = nullptr;
+ NativeFn g_drawGuidOrig = nullptr, g_drawHashOrig = nullptr;
+ bool DrawMine(const std::uint64_t* a) { return a && !wardhook::drawOurs && a[0] && a[0] == wardhook::drawPedLo.load() && a[1] == wardhook::drawPedHi.load(); }
+-void DrawGuidDetour(void* ctx) {
++void __fastcall DrawGuidDetour(void* ctx) {
+     std::uint64_t* a = nullptr; unsigned long long g[2] = {};
+     if (vicat::SnapRead(&a, reinterpret_cast<unsigned long long>(ctx), 8) && DrawMine(a) && vicat::SnapRead(g, a[2], 16) && (g[0] || g[1]))
+         wardhook::drawLo.store(g[0]), wardhook::drawHi.store(g[1]), wardhook::drawAt.store(GetTickCount64());
+     g_drawGuidOrig(ctx);
+ }
+-void DrawHashDetour(void* ctx) {
++void __fastcall DrawHashDetour(void* ctx) {
+     std::uint64_t* a = nullptr;
+     if (vicat::SnapRead(&a, reinterpret_cast<unsigned long long>(ctx), 8) && DrawMine(a) && static_cast<std::uint32_t>(a[2]) == 0x5595784Fu)
+         wardhook::drawLo.store(0), wardhook::drawHi.store(0), wardhook::drawAt.store(GetTickCount64());
+@@ -3101,7 +3088,7 @@
+ struct ReadyCount { std::atomic<unsigned> no{0}, yes{0}; std::atomic<unsigned long long> lastNo{0}, arg{0}; };
+ ReadyCount g_ready[kReadyN];
+ template <int I>
+-void ReadyDetour(void* ctx) {
++void __fastcall ReadyDetour(void* ctx) {
+     if (!wardhook::readyRec.load(std::memory_order_relaxed)) { g_readyOrig[I](ctx); return; }
+     unsigned long long c[2] = {}, a = 0;
+     const bool ok = vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && c[1];
+@@ -3117,7 +3104,7 @@
+     static const unsigned char kHead[] = {0x56, 0x57, 0x48, 0x83, 0xEC};
+     int n = 0;
+     ((n += !std::memcmp(base + kReady[I].rva, kHead, sizeof(kHead)) &&
+-               MH_CreateHook(base + kReady[I].rva, reinterpret_cast<void*>(&ReadyDetour<I>), reinterpret_cast<void**>(&g_readyOrig[I])) == MH_OK &&
++               MH_CreateHook(base + kReady[I].rva, VY_DETOUR(ReadyDetour<I>), VY_ORIG(g_readyOrig[I])) == MH_OK &&
+                vyhook::On(base + kReady[I].rva) == MH_OK ? 1 : 0), ...);
+     return n;
+ }
+@@ -3135,10 +3122,10 @@
+     }
+     for (auto& r : g_ready) r.no.store(0), r.yes.store(0), r.lastNo.store(0);
+ }
+-using KeyFn = SHORT(WINAPI*)(int);
++using KeyFn = SHORT(__fastcall*)(int);
+ KeyFn g_keyOrig = nullptr;
+ unsigned long long g_ownLo = 0, g_ownHi = 0;
+-__declspec(noinline) SHORT WINAPI KeyDetour(int vk) {
++__declspec(noinline) SHORT __fastcall KeyDetour(int vk) {
+     if (vk == VK_LBUTTON && wardhook::fireUp.load(std::memory_order_relaxed) > GetTickCount64()) {
+         const unsigned long long from = reinterpret_cast<unsigned long long>(_ReturnAddress());
+         if (from < g_ownLo || from >= g_ownHi) return 0;
+@@ -3146,14 +3133,6 @@
+     return g_keyOrig(vk);
+ }
+ void KeyHook() {
+-    HMODULE own = nullptr;
+-    void* fn = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState"));
+-    if (fn && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&KeyHook), &own) && own) {
+-        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(own);
+-        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const unsigned char*>(own) + dos->e_lfanew);
+-        g_ownLo = reinterpret_cast<unsigned long long>(own), g_ownHi = g_ownLo + nt->OptionalHeader.SizeOfImage;
+-        if (MH_CreateHook(fn, reinterpret_cast<void*>(&KeyDetour), reinterpret_cast<void**>(&g_keyOrig)) == MH_OK && vyhook::On(fn) == MH_OK) wardhook::fireHook.store(true);
+-    }
+     shvi::api()->log(wardhook::fireHook.load() ? "trainer: full auto: mouse button hook on" : "trainer: full auto: mouse button hook OFF");
+ }
+ void DrawHooks(unsigned char* base) {
+@@ -3164,9 +3143,9 @@
+     }
+     static const unsigned char kHead[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x83, 0x79, 0x10, 0x00};
+     int n = 0;
+-    if (!std::memcmp(base + 0x4A8EBE0, kHead, sizeof(kHead)) && MH_CreateHook(base + 0x4A8EBE0, reinterpret_cast<void*>(&DrawGuidDetour), reinterpret_cast<void**>(&g_drawGuidOrig)) == MH_OK &&
++    if (!std::memcmp(base + 0x4A8EBE0, kHead, sizeof(kHead)) && MH_CreateHook(base + 0x4A8EBE0, VY_DETOUR(DrawGuidDetour), VY_ORIG(g_drawGuidOrig)) == MH_OK &&
+         vyhook::On(base + 0x4A8EBE0) == MH_OK) ++n;
+-    if (!std::memcmp(base + 0x4A8ECA0, kHead, sizeof(kHead)) && MH_CreateHook(base + 0x4A8ECA0, reinterpret_cast<void*>(&DrawHashDetour), reinterpret_cast<void**>(&g_drawHashOrig)) == MH_OK &&
++    if (!std::memcmp(base + 0x4A8ECA0, kHead, sizeof(kHead)) && MH_CreateHook(base + 0x4A8ECA0, VY_DETOUR(DrawHashDetour), VY_ORIG(g_drawHashOrig)) == MH_OK &&
+         vyhook::On(base + 0x4A8ECA0) == MH_OK) ++n;
+     shvi::api()->log(n == 2 ? "trainer: gun screen: listening to what the wheel puts in the hand" : "trainer: gun screen: could not listen to the wheel's draw");
+ }
+@@ -3192,7 +3171,7 @@
+     wardhook::gunHolds.fetch_add(1, std::memory_order_relaxed);
+     GunHoldCall(fn, wardhook::gunHoldKey.load());
+ }
+-void CamDetour(void* ctx) {
++void __fastcall CamDetour(void* ctx) {
+     GunHold();
+     if (GetTickCount64() < wardhook::mechCamUntil.load(std::memory_order_relaxed) && MechFromShop()) {
+         static std::atomic<int> said{0};
+@@ -3206,7 +3185,7 @@
+ NativeFn g_placeOrig[8] = {};
+ std::atomic<int> g_placeCount{0};
+ template <int I>
+-void PlaceDetour(void* ctx) {
++void __fastcall PlaceDetour(void* ctx) {
+     const auto* c = *static_cast<const std::uint64_t* const*>(ctx);
+     const bool mine = wardhook::mechHoldSince.load(std::memory_order_relaxed) && c && c[0] == wardhook::carLo.load() && c[1] == wardhook::carHi.load();
+     if (mine) {
+@@ -3606,7 +3585,7 @@
+     orig(ctx);
+     if (swapped) args[2] = setPtr;
+ }
+-void CrStartDetour(void* ctx) { CrCall(g_crStartOrig, ctx, "start"); }
++void __fastcall CrStartDetour(void* ctx) { CrCall(g_crStartOrig, ctx, "start"); }
+ using BrainCheckFn = unsigned char(__fastcall*)(void*, void*, void*, unsigned long long);
+ static BrainCheckFn g_brainOrig[3] = {};
+ template <int K>
+@@ -3628,7 +3607,7 @@
+ static unsigned long long g_ssStack = 0, g_ssArgc = 0, g_ssArgs[16] = {};
+ static unsigned SsCallerHash() {
+     VY_TRY {
+-        auto** tls = *reinterpret_cast<unsigned char***>(reinterpret_cast<unsigned char*>(NtCurrentTeb()) + 0x58);
++        auto** tls = reinterpret_cast<unsigned char**>(__readgsqword(0x58));
+         unsigned char* blk = tls ? tls[0] : nullptr;
+         unsigned char* ctx = blk ? *reinterpret_cast<unsigned char**>(blk + 0x1478) : nullptr;
+         unsigned char* thr = reinterpret_cast<unsigned long long>(ctx) > 0x10000 ? *reinterpret_cast<unsigned char**>(ctx + 8) : nullptr;
+@@ -3731,8 +3710,8 @@
+     std::memcpy(f, q, sizeof(f));
+     for (std::size_t i = 0; i < s.size(); i += 480) shvi::api()->log(s.substr(i, 480).c_str());
+ }
+-static volatile long g_shopLoadHandle = 0;
+-static int ShopScriptRequest(char* said, unsigned n, unsigned hash = 0x9866AF61u, volatile long* handle = &g_shopLoadHandle) {
++static volatile int g_shopLoadHandle = 0;
++static int ShopScriptRequest(char* said, unsigned n, unsigned hash = 0x9866AF61u, volatile int* handle = &g_shopLoadHandle) {
+     unsigned char* b = g_ssBase;
+     if (!b) { std::snprintf(said, n, "no game base"); return 0; }
+     static constexpr unsigned char kIdx[7] = {0x41, 0x81, 0xe0, 0xff, 0xff, 0x3f, 0x00};
+@@ -3754,7 +3733,7 @@
+         unsigned idx = 0;
+         using IdxFn = unsigned long long(__fastcall*)(int, unsigned*, int);
+         reinterpret_cast<IdxFn>(b + 0x04D9EDB0u)(*reinterpret_cast<int*>(b + 0x09DD7BD0u), &idx, static_cast<int>(v));
+-        using ReqFn = char(__fastcall*)(volatile long*, int, int);
++        using ReqFn = char(__fastcall*)(volatile int*, int, int);
+         reinterpret_cast<ReqFn>(b + 0x04FEFC40u)(handle, static_cast<int>(idx), 40);
+         std::snprintf(said, n, "asked the game to load script %08X (slot %X, index %X)", hash, slot, idx);
+         return 1;
+@@ -3822,7 +3801,7 @@
+     std::snprintf(said, n, "started worldshops, thread %u (stack %llX, %llu args)", tid, r.stack, r.argc);
+     return 1;
+ }
+-void CrUpdateDetour(void* ctx) { CrCall(g_crUpdateOrig, ctx, "update"); }
++void __fastcall CrUpdateDetour(void* ctx) { CrCall(g_crUpdateOrig, ctx, "update"); }
+ void CrMark(int which) {
+     std::lock_guard<std::mutex> lk(g_crMu);
+     CrLoad();
+@@ -3948,7 +3927,7 @@
+     int n = 0;
+     VY_TRY {
+         reinterpret_cast<void (__fastcall*)(void*)>(base + 0x00004B40u)(mutex);
+-        VY_TRY {
++        VY_TRY_THEN {
+             reinterpret_cast<void (__fastcall*)(unsigned, unsigned, void*)>(base + 0x03817190u)(ent, slot, &all);
+             const void* tbl = *reinterpret_cast<void**>(base + 0x0AB83EB8u);
+             for (unsigned i = 0; all.data && tbl && i < all.count && n < max; ++i) {
+@@ -3956,7 +3935,7 @@
+                 if (it && it[0x19] == 1) out[n++] = all.data[i];
+             }
+             if (all.data) reinterpret_cast<void (__fastcall*)(void*)>(base + 0x04D9C130u)(all.data);
+-        } __finally { reinterpret_cast<void (__fastcall*)(void*)>(base + 0x04D9DAB0u)(mutex); }
++        } VY_THEN { reinterpret_cast<void (__fastcall*)(void*)>(base + 0x04D9DAB0u)(mutex); } VY_THEN_END
+     } VY_EXCEPT (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+     return n;
+ }
+@@ -4024,7 +4003,7 @@
+     MechAsked(def.slot);
+     return tab.lists[s];
+ }
+-void ModListDetour(void* ctx) {
++void __fastcall ModListDetour(void* ctx) {
+     const auto* a = *static_cast<const std::uint64_t* const*>(ctx);
+     auto* r = static_cast<std::uint64_t* const*>(ctx)[1];
+     const unsigned id = a ? static_cast<unsigned>(a[0]) : 0u;
+@@ -4034,7 +4013,7 @@
+     r[1] = static_cast<std::uint64_t>(v->size()) | (4ull << 32);
+ }
+ std::atomic<unsigned> g_slotItemsCalls{0};
+-void SlotItemsDetour(void* ctx) {
++void __fastcall SlotItemsDetour(void* ctx) {
+     g_slotItemsOrig(ctx);
+     const unsigned n = g_slotItemsCalls.fetch_add(1) + 1;
+     const auto* a = *static_cast<const std::uint64_t* const*>(ctx);
+@@ -4051,10 +4030,10 @@
+                   cnt == 0xFFFFFFFFu ? -1 : static_cast<int>(cnt), n);
+     shvi::api()->log(b);
+ }
+-void CjpDetour(void* ctx) { g_cjpOrig(ctx); CtlPressLog("PRESSED", ctx); }
++void __fastcall CjpDetour(void* ctx) { g_cjpOrig(ctx); CtlPressLog("PRESSED", ctx); }
+ NativeFn g_shopTypesOrig = nullptr;
+ std::atomic<unsigned> g_shopTypesCalls{0};
+-void ShopTypesDetour(void* ctx) {
++void __fastcall ShopTypesDetour(void* ctx) {
+     g_shopTypesOrig(ctx);
+     const unsigned n = g_shopTypesCalls.fetch_add(1) + 1;
+     if (n > 6 && n % 250) return;
+@@ -4067,9 +4046,9 @@
+                   cnt == 0xFFFFFFFFu ? -1 : static_cast<int>(cnt));
+     shvi::api()->log(b);
+ }
+-void CjrDetour(void* ctx) { g_cjrOrig(ctx); CtlPressLog("RELEASED", ctx); }
+-int (*g_curTid)() = nullptr;
+-void (*g_reqExitNative)(void*) = nullptr;
++void __fastcall CjrDetour(void* ctx) { g_cjrOrig(ctx); CtlPressLog("RELEASED", ctx); }
++int (__fastcall* g_curTid)() = nullptr;
++void (__fastcall* g_reqExitNative)(void*) = nullptr;
+ unsigned SafeCurTid() {
+     VY_TRY { return static_cast<unsigned>(g_curTid()); } VY_EXCEPT (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+ }
+@@ -4083,7 +4062,7 @@
+     g_askRoots.clear();
+     shvi::api()->log(m.c_str());
+ }
+-void CoordsDetour(void* ctx) {
++void __fastcall CoordsDetour(void* ctx) {
+     GunHold();
+     g_coordsOrig(ctx);
+     if (wardhook::noSpoof || GetTickCount64() >= wardhook::spoofUntil.load(std::memory_order_relaxed)) return;
+@@ -4131,7 +4110,7 @@
+     return SafeEndThreadCall(&k);
+ }
+ NativeFn g_ctlOrig = nullptr;
+-void CtlDetour(void* ctx) {
++void __fastcall CtlDetour(void* ctx) {
+     g_ctlOrig(ctx);
+     {
+         const auto* rr = static_cast<std::uint64_t* const*>(ctx)[1];
+@@ -4164,7 +4143,7 @@
+ }
+ NativeFn g_traceOrig[9] = {};
+ NativeFn g_wayOrig = nullptr;
+-void WayDetour(void* ctx) {
++void __fastcall WayDetour(void* ctx) {
+     const auto* a = *static_cast<const std::uint64_t* const*>(ctx);
+     const std::uint64_t lo = wardhook::carLo.load(), hi = wardhook::carHi.load();
+     if (a && wardhook::mechHoldSince.load(std::memory_order_relaxed) && lo && a[2] == lo && a[3] == hi) {
+@@ -4196,7 +4175,7 @@
+     }
+ }
+ template <int I>
+-void TraceDetour(void* ctx) {
++void __fastcall TraceDetour(void* ctx) {
+     static const char* names[9] = {"DEACTIVATE_CONTROL_REQUEST", "CAMERA_SET_SCRIPT_CONTROLLED_VIEW", "CAM_SET_SCRIPTED_SCENE_MODE",
+                                    "STOP_RENDERING_SCRIPT_CAMS_USING_CATCH_UP", "STOP_RENDERING_SCRIPT_CAMS_USING_BLEND", "ACTIVATE_GOAL_CONTEXT",
+                                    "DEACTIVATE_GOAL_CONTEXT", "CLEAR_PED_TASKS", "CLEAR_PED_TASKS_IMMEDIATELY"};
+@@ -4231,7 +4210,7 @@
+     g_traceOrig[I](ctx);
+     TraceLog(names[I], *static_cast<std::uint64_t* const*>(ctx), cells[I], -1);
+ }
+-void PctlDetour(void* ctx) {
++void __fastcall PctlDetour(void* ctx) {
+     g_pctlOrig(ctx);
+     TraceLog("SET_PLAYER_CONTROL", *static_cast<std::uint64_t* const*>(ctx), 3, -1);
+     if (!wardhook::mechHoldSince.load(std::memory_order_relaxed)) return;
+@@ -4245,7 +4224,7 @@
+     std::snprintf(b, sizeof(b), "trainer: mechanic: player control mode %u reason %08X", static_cast<unsigned>(a[1]), static_cast<unsigned>(a[2]));
+     shvi::api()->log(b);
+ }
+-void RenderDetour(void* ctx) {
++void __fastcall RenderDetour(void* ctx) {
+     const auto* a = *static_cast<std::uint64_t* const*>(ctx);
+     TraceLog("RENDER_SCRIPT_CAMS", a, 3, -1);
+     if (a && (a[0] & 0xFF) && wardhook::mechHoldSince.load(std::memory_order_relaxed) && !wardhook::menuUp.load(std::memory_order_relaxed)) {
+@@ -4258,7 +4237,7 @@
+ NativeFn g_camXfOrig[7] = {};
+ std::atomic<int> g_camXfSeen[7] = {};
+ template <int I>
+-void CamXfDetour(void* ctx) {
++void __fastcall CamXfDetour(void* ctx) {
+     const bool on = XfOn();
+     auto* c = *static_cast<std::uint64_t**>(ctx);
+     if (on) {
+@@ -4281,16 +4260,16 @@
+ int InstallMechAskHooks(unsigned char* base, unsigned long long size) {
+     {
+         const unsigned rvas[7] = {0x03CD6540u, 0x03CD67E0u, 0x03CD6730u, 0x03CD5500u, 0x03CCFEE0u, 0x03CD0B80u, 0x03CD0CA0u};
+-        void* dets[7] = {reinterpret_cast<void*>(&CamXfDetour<0>), reinterpret_cast<void*>(&CamXfDetour<1>), reinterpret_cast<void*>(&CamXfDetour<2>),
+-                         reinterpret_cast<void*>(&CamXfDetour<3>), reinterpret_cast<void*>(&CamXfDetour<4>), reinterpret_cast<void*>(&CamXfDetour<5>),
+-                         reinterpret_cast<void*>(&CamXfDetour<6>)};
++        void* dets[7] = {VY_DETOUR(CamXfDetour<0>), VY_DETOUR(CamXfDetour<1>), VY_DETOUR(CamXfDetour<2>),
++                         VY_DETOUR(CamXfDetour<3>), VY_DETOUR(CamXfDetour<4>), VY_DETOUR(CamXfDetour<5>),
++                         VY_DETOUR(CamXfDetour<6>)};
+         int got = 0;
+         for (int i = 0; i < 7; ++i) {
+             const unsigned char* p = base + rvas[i];
+             bool looks = false;
+             for (int k = 0; size > rvas[i] + 32 && k < 16 && !looks; ++k) looks = p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10;
+             if (!looks && p[0] == 0xE9) looks = true;
+-            if (looks && MH_CreateHook(base + rvas[i], dets[i], reinterpret_cast<void**>(&g_camXfOrig[i])) == MH_OK && vyhook::On(base + rvas[i]) == MH_OK) ++got;
++            if (looks && MH_CreateHook(base + rvas[i], dets[i], VY_ORIG(g_camXfOrig[i])) == MH_OK && vyhook::On(base + rvas[i]) == MH_OK) ++got;
+         }
+         const auto hookOne = [&](unsigned rva, void* det, NativeFn* orig) {
+             const unsigned char* p = base + rva;
+@@ -4298,24 +4277,24 @@
+             for (int k = 0; size > rva + 32 && k < 16 && !looks; ++k) looks = p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10;
+             if (looks && MH_CreateHook(base + rva, det, reinterpret_cast<void**>(orig)) == MH_OK && vyhook::On(base + rva) == MH_OK) ++got;
+         };
+-        hookOne(0x04507D60u, reinterpret_cast<void*>(&PctlDetour), &g_pctlOrig);
+-        hookOne(0x04BC9180u, reinterpret_cast<void*>(&TraceDetour<0>), &g_traceOrig[0]);
+-        hookOne(0x03CCDCE0u, reinterpret_cast<void*>(&TraceDetour<1>), &g_traceOrig[1]);
+-        hookOne(0x03CCDC90u, reinterpret_cast<void*>(&TraceDetour<2>), &g_traceOrig[2]);
+-        hookOne(0x03CD9430u, reinterpret_cast<void*>(&TraceDetour<3>), &g_traceOrig[3]);
+-        hookOne(0x03CD93D0u, reinterpret_cast<void*>(&TraceDetour<4>), &g_traceOrig[4]);
+-        hookOne(0x03C04220u, reinterpret_cast<void*>(&TraceDetour<5>), &g_traceOrig[5]);
+-        hookOne(0x03C06EA0u, reinterpret_cast<void*>(&TraceDetour<6>), &g_traceOrig[6]);
+-        hookOne(0x044BD630u, reinterpret_cast<void*>(&TraceDetour<7>), &g_traceOrig[7]);
+-        hookOne(0x044BD5C0u, reinterpret_cast<void*>(&TraceDetour<8>), &g_traceOrig[8]);
+-        hookOne(0x04A95DE0u, reinterpret_cast<void*>(&WayDetour), &g_wayOrig);
+-        hookOne(0x03CD5EE0u, reinterpret_cast<void*>(&RenderDetour), &g_renderOrig);
++        hookOne(0x04507D60u, VY_DETOUR(PctlDetour), &g_pctlOrig);
++        hookOne(0x04BC9180u, VY_DETOUR(TraceDetour<0>), &g_traceOrig[0]);
++        hookOne(0x03CCDCE0u, VY_DETOUR(TraceDetour<1>), &g_traceOrig[1]);
++        hookOne(0x03CCDC90u, VY_DETOUR(TraceDetour<2>), &g_traceOrig[2]);
++        hookOne(0x03CD9430u, VY_DETOUR(TraceDetour<3>), &g_traceOrig[3]);
++        hookOne(0x03CD93D0u, VY_DETOUR(TraceDetour<4>), &g_traceOrig[4]);
++        hookOne(0x03C04220u, VY_DETOUR(TraceDetour<5>), &g_traceOrig[5]);
++        hookOne(0x03C06EA0u, VY_DETOUR(TraceDetour<6>), &g_traceOrig[6]);
++        hookOne(0x044BD630u, VY_DETOUR(TraceDetour<7>), &g_traceOrig[7]);
++        hookOne(0x044BD5C0u, VY_DETOUR(TraceDetour<8>), &g_traceOrig[8]);
++        hookOne(0x04A95DE0u, VY_DETOUR(WayDetour), &g_wayOrig);
++        hookOne(0x03CD5EE0u, VY_DETOUR(RenderDetour), &g_renderOrig);
+         {
+             const unsigned rva = 0x04BC6130u;
+             const unsigned char* p = base + rva;
+             bool looks = p[0] == 0xE9;
+             for (int k = 0; size > rva + 32 && k < 16 && !looks; ++k) looks = p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10;
+-            if (looks && MH_CreateHook(base + rva, reinterpret_cast<void*>(&CtlDetour), reinterpret_cast<void**>(&g_ctlOrig)) == MH_OK && vyhook::On(base + rva) == MH_OK) ++got;
++            if (looks && MH_CreateHook(base + rva, VY_DETOUR(CtlDetour), VY_ORIG(g_ctlOrig)) == MH_OK && vyhook::On(base + rva) == MH_OK) ++got;
+         }
+         char b[96];
+         std::snprintf(b, sizeof(b), "trainer: mechanic camera move hooks: %d of 20", got);
+@@ -4323,15 +4302,15 @@
+     }
+     {
+         const unsigned rvas[8] = {0x03C135B0u, 0x03C0FBB0u, 0x03CD7220u, 0x03CD7190u, 0x03C13B80u, 0x03C136D0u, 0x03C13760u, 0x03C13640u};
+-        void* dets[8] = {reinterpret_cast<void*>(&PlaceDetour<0>), reinterpret_cast<void*>(&PlaceDetour<1>), reinterpret_cast<void*>(&PlaceDetour<2>),
+-                         reinterpret_cast<void*>(&PlaceDetour<3>), reinterpret_cast<void*>(&PlaceDetour<4>), reinterpret_cast<void*>(&PlaceDetour<5>),
+-                         reinterpret_cast<void*>(&PlaceDetour<6>), reinterpret_cast<void*>(&PlaceDetour<7>)};
++        void* dets[8] = {VY_DETOUR(PlaceDetour<0>), VY_DETOUR(PlaceDetour<1>), VY_DETOUR(PlaceDetour<2>),
++                         VY_DETOUR(PlaceDetour<3>), VY_DETOUR(PlaceDetour<4>), VY_DETOUR(PlaceDetour<5>),
++                         VY_DETOUR(PlaceDetour<6>), VY_DETOUR(PlaceDetour<7>)};
+         for (int i = 0; i < 8; ++i) {
+             const unsigned char* p = base + rvas[i];
+             bool looks = false;
+             for (int k = 0; size > rvas[i] + 32 && k < 16 && !looks; ++k) looks = p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10;
+             if (!looks && size > rvas[i] + 32 && p[0] == 0xE9) looks = true;
+-            const bool on = looks && MH_CreateHook(base + rvas[i], dets[i], reinterpret_cast<void**>(&g_placeOrig[i])) == MH_OK && vyhook::On(base + rvas[i]) == MH_OK;
++            const bool on = looks && MH_CreateHook(base + rvas[i], dets[i], VY_ORIG(g_placeOrig[i])) == MH_OK && vyhook::On(base + rvas[i]) == MH_OK;
+             char b[160];
+             std::snprintf(b, sizeof(b), "trainer: mechanic place hook %d: %s (bytes %02X %02X %02X %02X %02X %02X)", i, on ? "on" : "OFF", p[0], p[1], p[2], p[3], p[4], p[5]);
+             shvi::api()->log(b);
+@@ -4343,24 +4322,24 @@
+         bool looks = false;
+         for (int k = 0; size > rva + 32 && k < 16 && !looks; ++k) looks = p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10;
+         if (!looks && size > rva + 32 && p[0] == 0xE9) looks = true;
+-        const bool on = looks && MH_CreateHook(base + rva, reinterpret_cast<void*>(&CoordsDetour), reinterpret_cast<void**>(&g_coordsOrig)) == MH_OK && vyhook::On(base + rva) == MH_OK;
++        const bool on = looks && MH_CreateHook(base + rva, VY_DETOUR(CoordsDetour), VY_ORIG(g_coordsOrig)) == MH_OK && vyhook::On(base + rva) == MH_OK;
+         shvi::api()->log(on ? "trainer: mechanic anywhere: position hook on" : "trainer: mechanic anywhere: position hook OFF (bytes differ)");
+     }
+     {
+         static const unsigned char cam[9] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x83, 0x79, 0x10};
+         const unsigned rva = 0x03CD4260u;
+         if (size > rva + 16 && !std::memcmp(base + rva, cam, sizeof(cam)) &&
+-            MH_CreateHook(base + rva, reinterpret_cast<void*>(&CamDetour), reinterpret_cast<void**>(&g_camOrig)) == MH_OK && vyhook::On(base + rva) == MH_OK)
++            MH_CreateHook(base + rva, VY_DETOUR(CamDetour), VY_ORIG(g_camOrig)) == MH_OK && vyhook::On(base + rva) == MH_OK)
+             shvi::api()->log("trainer: mechanic camera hook on");
+     }
+     if (size > 0x4A8ECC0) DrawHooks(base);
+-    void* det[5] = {reinterpret_cast<void*>(&MechDetour<0>), reinterpret_cast<void*>(&MechDetour<1>), reinterpret_cast<void*>(&MechDetour<2>),
+-                    reinterpret_cast<void*>(&MechDetour<3>), reinterpret_cast<void*>(&MechDetour<4>)};
++    void* det[5] = {VY_DETOUR(MechDetour<0>), VY_DETOUR(MechDetour<1>), VY_DETOUR(MechDetour<2>),
++                    VY_DETOUR(MechDetour<3>), VY_DETOUR(MechDetour<4>)};
+     int got = 0;
+     for (int i = 0; i < 5; ++i) {
+         const MechHook& h = kMechHooks[i];
+         if (size < h.rva + 16 || std::memcmp(base + h.rva, h.bytes, sizeof(h.bytes)) != 0) continue;
+-        if (MH_CreateHook(base + h.rva, det[i], reinterpret_cast<void**>(&g_mechOrig[i])) == MH_OK && vyhook::On(base + h.rva) == MH_OK) ++got;
++        if (MH_CreateHook(base + h.rva, det[i], VY_ORIG(g_mechOrig[i])) == MH_OK && vyhook::On(base + h.rva) == MH_OK) ++got;
+     }
+     return got;
+ }
+@@ -4742,7 +4721,7 @@
+     const bool ok = vicat::SnapWrite(list + 0x10, &one, 4) && vicat::SnapWrite(data + 0x60, &yes, 1);
+     if (said < 20) ++said, shvi::api()->log(ok ? "trainer: gun screen: the items page lists what you wear" : "trainer: gun screen: worn things: not written");
+ }
+-void WardTimer(void* ctx) {
++void __fastcall WardTimer(void* ctx) {
+     GunHold();
+     if (wardhook::gunWorn.load(std::memory_order_relaxed) && !t_wardBusy) GunWorn();
+     if (wardhook::gunList.load(std::memory_order_relaxed) && !t_wardBusy) GunSort();
+@@ -4928,7 +4907,7 @@
+     shvi::api()->log("trainer: any mechanic: off");
+ }
+ NativeFn g_equipOrig = nullptr;
+-void MechEquip(void* ctx) {
++void __fastcall MechEquip(void* ctx) {
+     g_equipOrig(ctx);
+     if (!mechhook::on.load(std::memory_order_relaxed)) return;
+     unsigned long long c[2] = {}, a[3] = {};
+@@ -4943,7 +4922,7 @@
+     const std::uint64_t none = 0;
+     if (was != 0xFFFFFFFFu) vicat::SnapRead(reinterpret_cast<void*>(c[1]), reinterpret_cast<unsigned long long>(&none), 8);
+ }
+-void MechCurItem(void* ctx) {
++void __fastcall MechCurItem(void* ctx) {
+     g_curItemOrig(ctx);
+     if (!t_wardBusy) MechRecord();
+     if (!mechhook::on.load(std::memory_order_relaxed)) return;
+@@ -4953,7 +4932,7 @@
+     last.store(now);
+     MechPatch();
+ }
+-unsigned char* MechBits(unsigned char* info) {
++unsigned char* __fastcall MechBits(unsigned char* info) {
+     static unsigned char all[8] = {0xff, 0xff, 0xff, 0xff, 0xff, 0x0f, 0, 0};
+     return t_allShops ? all : g_shopBitsOrig(info);
+ }
+@@ -4976,7 +4955,7 @@
+         if (std::find(own, own + n, all[i]) == own + n) out[k++] = all[i];
+     if (k == 44) vicat::SnapRead(static_cast<unsigned char*>(*arr) + 0x28, reinterpret_cast<unsigned long long>(out), sizeof(out));
+ }
+-void MechVehFill(std::uint32_t item, void** arr) {
++void __fastcall MechVehFill(std::uint32_t item, void** arr) {
+     g_vehFillOrig(item, arr);
+     if (!mechhook::on.load(std::memory_order_relaxed) || !arr) return;
+     MechPatch();
+@@ -4984,7 +4963,7 @@
+     if (*arr && ShopList(*arr, own) > 0) g_goodItem.store(item);
+     MechWiden(item, arr);
+ }
+-void MechModFill(std::uint32_t item, void** arr) {
++void __fastcall MechModFill(std::uint32_t item, void** arr) {
+     g_modFillOrig(item, arr);
+     const std::uint32_t good = g_goodItem.load();
+     if (!mechhook::on.load(std::memory_order_relaxed) || !arr || !good) return;
+@@ -4998,11 +4977,11 @@
+     const auto hook = [&](unsigned at, void* fn, void** orig) {
+         if (ok) ok = MH_CreateHook(base + at, fn, orig) == MH_OK && vyhook::On(base + at) == MH_OK;
+     };
+-    hook(0x02A60F90u, reinterpret_cast<void*>(&MechBits), reinterpret_cast<void**>(&g_shopBitsOrig));
+-    hook(0x04AACA30u, reinterpret_cast<void*>(&MechVehFill), reinterpret_cast<void**>(&g_vehFillOrig));
+-    hook(0x04AACC20u, reinterpret_cast<void*>(&MechModFill), reinterpret_cast<void**>(&g_modFillOrig));
+-    hook(0x04A829C0u, reinterpret_cast<void*>(&MechCurItem), reinterpret_cast<void**>(&g_curItemOrig));
+-    hook(0x04A82780u, reinterpret_cast<void*>(&MechEquip), reinterpret_cast<void**>(&g_equipOrig));
++    hook(0x02A60F90u, VY_DETOUR(MechBits), VY_ORIG(g_shopBitsOrig));
++    hook(0x04AACA30u, VY_DETOUR(MechVehFill), VY_ORIG(g_vehFillOrig));
++    hook(0x04AACC20u, VY_DETOUR(MechModFill), VY_ORIG(g_modFillOrig));
++    hook(0x04A829C0u, VY_DETOUR(MechCurItem), VY_ORIG(g_curItemOrig));
++    hook(0x04A82780u, VY_DETOUR(MechEquip), VY_ORIG(g_equipOrig));
+     mechhook::off = &MechOff;
+     wardhook::moveAnchors = &MechMoveAnchors;
+     wardhook::undoAnchors = &MechUndoAnchors;
+@@ -5010,7 +4989,7 @@
+     shvi::api()->log(ok ? "trainer: any mechanic hooks: ok" : "trainer: any mechanic hooks: FAILED");
+ }
+ NativeFn g_condOrig = nullptr;
+-void CondSettings(void* ctx) {
++void __fastcall CondSettings(void* ctx) {
+     g_condOrig(ctx);
+     condhook::calls.fetch_add(1);
+     const std::uint32_t until = condhook::armUntil.load(), now = GetTickCount();
+@@ -5045,7 +5024,7 @@
+     return v && std::binary_search(v->begin(), v->end(), id);
+ }
+ #include "trainer_wardworn.inc"
+-void WardVisible(void* ctx) {
++void __fastcall WardVisible(void* ctx) {
+     GunHold();
+     unsigned long long vc[2] = {}, va = 0;
+     const bool vok = vicat::SnapRead(vc, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(&va, vc[0], 8);
+@@ -5155,7 +5134,7 @@
+             shvi::api()->log(b);
+         }
+ }
+-template <int N> void WardCheck(void* ctx) {
++template <int N> void __fastcall WardCheck(void* ctx) {
+     if (ShopGate<N>(ctx)) return;
+     unsigned long long c[2] = {}, a[2] = {};
+     if (N == 1) {
+@@ -5533,7 +5512,7 @@
+     shvi::api()->log(b);
+ }
+ }
+-bool GunShopAnswer(int which, void (*orig)(void*), void* ctx) {
++bool GunShopAnswer(int which, void (__fastcall* orig)(void*), void* ctx) {
+     if (!which || !wardhook::gunShop.load(std::memory_order_relaxed)) return false;
+     unsigned long long c[2] = {}, a[3] = {}, r = 0;
+     const bool ok = vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::Plausible(c[0]) && vicat::Plausible(c[1]) && vicat::SnapRead(a, c[0], which == 1 ? 16 : 24);
+@@ -5561,7 +5540,7 @@
+     wardhook::gsOwnUsed.fetch_add(1, std::memory_order_relaxed);
+     return true;
+ }
+-template <int N> void ItemTrace(void* ctx) {
++template <int N> void __fastcall ItemTrace(void* ctx) {
+     static const int gsAsks = g_tn[N].rva == 0x03E8AD50u ? 1 : g_tn[N].rva == 0x03E8A700u ? 2 : 0;
+     if (gsAsks && GunShopAnswer(gsAsks, g_tnOrig[N], ctx)) return;
+     {
+@@ -5711,13 +5690,13 @@
+     if (v.size() < 24) v.push_back({static_cast<std::uint16_t>(N), r});
+ }
+ template <int... I> void HookItemTrace(unsigned char* base, std::integer_sequence<int, I...>) {
+-    static void (*const fns[])(void*) = {&ItemTrace<I>...};
++    void* const fns[] = {VY_DETOUR(ItemTrace<I>)...};
+     int ok = 0;
+     for (int i = 0; i < kTraceN; ++i) {
+         unsigned char* at = base + g_tn[i].rva;
+         bool shape = false;
+         for (int j = 0; j < 14; ++j) shape |= at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10;
+-        if (shape && MH_CreateHook(at, reinterpret_cast<void*>(fns[i]), reinterpret_cast<void**>(&g_tnOrig[i])) == MH_OK && vyhook::On(at) == MH_OK) ++ok;
++        if (shape && MH_CreateHook(at, fns[i], VY_ORIG(g_tnOrig[i])) == MH_OK && vyhook::On(at) == MH_OK) ++ok;
+         else g_tnOrig[i] = nullptr;
+     }
+     char b[96];
+@@ -5767,7 +5746,7 @@
+     }
+     return false;
+ }
+-void KitsHook(void* ctx) {
++void __fastcall KitsHook(void* ctx) {
+     unsigned long long c[2] = {}, a[3] = {};
+     const bool rd = vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(a, c[0], 24);
+     g_kitsOrig(ctx);
+@@ -5924,13 +5903,13 @@
+                   any ? *any : -1, most ? *most : -9, LimCounts(item), static_cast<unsigned long long>(reinterpret_cast<unsigned char*>(from) - g_limBase));
+     shvi::api()->log(b);
+ }
+-static long long LimADetour(void* self, const unsigned char* item, void* inv, unsigned char* any) {
++static long long __fastcall LimADetour(void* self, const unsigned char* item, void* inv, unsigned char* any) {
+     const long long r = g_limA(self, item, inv, any);
+     const long long o = r >= kLimPlenty || (any && *any) ? r : LimOurs(item) && LimStacks(item, inv) ? kLimPlenty : r <= 0 && LimNone(item, inv) ? 1 : r;
+     LimSay('A', item, r, o, any, nullptr, _ReturnAddress());
+     return o;
+ }
+-static long long LimBDetour(const unsigned char* item, void* inv, unsigned char* any, long long* most) {
++static long long __fastcall LimBDetour(const unsigned char* item, void* inv, unsigned char* any, long long* most) {
+     const long long r = g_limB(item, inv, any, most);
+     long long o = r;
+     if (most && !(any && *any) && *most == 0 && r == 0 && LimNone(item, inv)) o = 1;
+@@ -5938,7 +5917,7 @@
+     LimSay('B', item, r, o, any, most, _ReturnAddress());
+     return o;
+ }
+-static long long LimCDetour(const unsigned char* item, void* inv, unsigned char* any, long long* most) {
++static long long __fastcall LimCDetour(const unsigned char* item, void* inv, unsigned char* any, long long* most) {
+     const long long r = g_limC(item, inv, any, most);
+     const long long o = r >= kLimPlenty || (any && *any) ? r : LimOurs(item) && LimStacks(item, inv) ? kLimPlenty : r <= 0 && LimNone(item, inv) ? 1 : r;
+     LimSay('C', item, r, o, any, most, _ReturnAddress());
+@@ -5947,7 +5926,7 @@
+ using LimMostFn = long long(__fastcall*)(unsigned, void*, unsigned, const void*, unsigned);
+ static LimMostFn g_limMost = nullptr;
+ static bool LimFits(unsigned id, unsigned slot) { return slot == 0xD7E2D44Au || (reinterpret_cast<unsigned long long(__fastcall*)(void*, unsigned, unsigned, void*)>(g_limBase + 0x0333A220u)(g_limBase + 0x0ABB6920u, id, slot, nullptr) & 0xFF) != 0; }
+-static long long LimMostDetour(unsigned n, void* list, unsigned id, const void* guid, unsigned slot) {
++static long long __fastcall LimMostDetour(unsigned n, void* list, unsigned id, const void* guid, unsigned slot) {
+     const long long r = g_limMost(n, list, id, guid, slot);
+     if (r < 0 || r == 1 || r >= kLimMost || !id) return r;
+     alignas(16) unsigned char item[32] = {};
+@@ -5967,7 +5946,7 @@
+     step = *reinterpret_cast<unsigned*>(s + 8), first = **reinterpret_cast<unsigned**>(w + 8);
+     return true;
+ }
+-static bool BiteDetour(unsigned char* task) {
++static bool __fastcall BiteDetour(unsigned char* task) {
+     const unsigned long long who = foodhook::ped.load(std::memory_order_relaxed);
+     unsigned step = 0, first = 0;
+     if (!who || *reinterpret_cast<unsigned long long*>(task + 0x10) != who || !FoodWaits(task, step, first)) return g_bite(task);
+@@ -5982,7 +5961,7 @@
+     static constexpr unsigned char kB[19] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x58, 0x02, 0x00, 0x00};
+     static constexpr unsigned char kWait[6] = {0x3B, 0x86, 0xAC, 0x01, 0x00, 0x00};
+     unsigned char* at = base + 0x0149FCD0u;
+-    const bool ok = size > 0x014A0000u && !std::memcmp(at, kB, 19) && !std::memcmp(base + 0x0149FD5Eu, kWait, 6) && MH_CreateHook(at, reinterpret_cast<void*>(&BiteDetour), reinterpret_cast<void**>(&g_bite)) == MH_OK && vyhook::On(at) == MH_OK;
++    const bool ok = size > 0x014A0000u && !std::memcmp(at, kB, 19) && !std::memcmp(base + 0x0149FD5Eu, kWait, 6) && MH_CreateHook(at, VY_DETOUR(BiteDetour), VY_ORIG(g_bite)) == MH_OK && vyhook::On(at) == MH_OK;
+     foodhook::ready.store(ok);
+     shvi::api()->log(ok ? "trainer: food in the hand: ok" : "trainer: food in the hand: OFF (game build differs)");
+ }
+@@ -6008,8 +5987,8 @@
+     static constexpr unsigned char kC[27] = {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00, 0x8B, 0x11, 0x48, 0x89, 0xCE, 0x48, 0x81, 0xFA, 0xFF, 0xFF, 0x01, 0x00, 0x75, 0x75, 0x4C, 0x89, 0xC1};
+     unsigned char *h = base + 0x019C5DB0u, *c = base + 0x025261C0u;
+     const bool ok = size > 0x02527000u && !std::memcmp(h, kH, sizeof(kH)) && !std::memcmp(c, kC, sizeof(kC)) &&
+-                    MH_CreateHook(h, reinterpret_cast<void*>(&HandThrowDetour), reinterpret_cast<void**>(&g_handThrow)) == MH_OK && vyhook::On(h) == MH_OK &&
+-                    MH_CreateHook(c, reinterpret_cast<void*>(&ThrowCameDetour), reinterpret_cast<void**>(&g_throwCame)) == MH_OK && vyhook::On(c) == MH_OK;
++                    MH_CreateHook(h, VY_DETOUR(HandThrowDetour), VY_ORIG(g_handThrow)) == MH_OK && vyhook::On(h) == MH_OK &&
++                    MH_CreateHook(c, VY_DETOUR(ThrowCameDetour), VY_ORIG(g_throwCame)) == MH_OK && vyhook::On(c) == MH_OK;
+     throwhook::ready.store(ok);
+     shvi::api()->log(ok ? "trainer: instant throwing: ok" : "trainer: instant throwing: OFF (game build differs)");
+ }
+@@ -6024,17 +6003,17 @@
+ 
+     const bool lookup = size > 0x0ABB75A8u && (base[0x00B1ED80u] == 0xE9 || !std::memcmp(base + 0x00B1ED80u, "\x56\x57\x48\x83\xEC", 5)) && !std::memcmp(base + 0x00B1ED85u, "\x28\x89\xD6\x48\x89\xCF", 6);
+     const bool ok = lookup && !std::memcmp(a, kA, 26) && !std::memcmp(b, kB, 26) && !std::memcmp(c, kC, 26) &&
+-                    MH_CreateHook(c, reinterpret_cast<void*>(&LimCDetour), reinterpret_cast<void**>(&g_limC)) == MH_OK && vyhook::On(c) == MH_OK &&
+-                    MH_CreateHook(b, reinterpret_cast<void*>(&LimBDetour), reinterpret_cast<void**>(&g_limB)) == MH_OK && vyhook::On(b) == MH_OK &&
+-                    MH_CreateHook(a, reinterpret_cast<void*>(&LimADetour), reinterpret_cast<void**>(&g_limA)) == MH_OK && vyhook::On(a) == MH_OK;
++                    MH_CreateHook(c, VY_DETOUR(LimCDetour), VY_ORIG(g_limC)) == MH_OK && vyhook::On(c) == MH_OK &&
++                    MH_CreateHook(b, VY_DETOUR(LimBDetour), VY_ORIG(g_limB)) == MH_OK && vyhook::On(b) == MH_OK &&
++                    MH_CreateHook(a, VY_DETOUR(LimADetour), VY_ORIG(g_limA)) == MH_OK && vyhook::On(a) == MH_OK;
+     unsigned char* m = base + 0x02EB6BB0u;
+-    const bool number = ok && !std::memcmp(m, kM, 13) && !std::memcmp(base + 0x0333A220u, kF, 13) && MH_CreateHook(m, reinterpret_cast<void*>(&LimMostDetour), reinterpret_cast<void**>(&g_limMost)) == MH_OK && vyhook::On(m) == MH_OK;
++    const bool number = ok && !std::memcmp(m, kM, 13) && !std::memcmp(base + 0x0333A220u, kF, 13) && MH_CreateHook(m, VY_DETOUR(LimMostDetour), VY_ORIG(g_limMost)) == MH_OK && vyhook::On(m) == MH_OK;
+     shvi::api()->log(number ? "trainer: item limits: the number itself ok" : "trainer: item limits: the number itself OFF");
+     shvi::api()->log(ok ? "trainer: item limits: ok" : "trainer: item limits: OFF (game build differs), the game's own limits stay");
+ }
+ static GsNativeFn g_gsStoreOrig = nullptr, g_gsReportOrig = nullptr;
+ static constexpr std::uint64_t kGsMark[2] = {0x454E5956504F4853ull, 0x4755u};
+-static void GsStoreDetour(void* ctx) {
++static void __fastcall GsStoreDetour(void* ctx) {
+     unsigned long long c[2] = {}, r[2] = {1, 1};
+     unsigned key = 0;
+     const bool ours = wardhook::gunShop.load(std::memory_order_relaxed) && vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::Plausible(c[0]) && vicat::Plausible(c[1]) &&
+@@ -6042,7 +6021,7 @@
+     g_gsStoreOrig(ctx);
+     if (ours && vicat::SnapRead(r, c[1], 16) && !r[0] && !r[1]) vicat::SnapWrite(c[1], kGsMark, 16);
+ }
+-static void GsReportDetour(void* ctx) {
++static void __fastcall GsReportDetour(void* ctx) {
+     unsigned long long a = 0, g[2] = {};
+     if (vicat::SnapRead(&a, reinterpret_cast<unsigned long long>(ctx), 8) && vicat::Plausible(a) && vicat::SnapRead(g, a, 16) && g[0] == kGsMark[0] && g[1] == kGsMark[1]) {
+         static std::atomic<int> told{0};
+@@ -6074,15 +6053,15 @@
+     unsigned char* f = base + 0x04AAF1D0u;
+     g_gsPartsBase = base;
+     const bool ok = size > 0x0ABC4298u && !std::memcmp(f, kHead, sizeof(kHead)) && !std::memcmp(base + 0x04AAF3A7u, kMake, sizeof(kMake)) &&
+-                    MH_CreateHook(f, reinterpret_cast<void*>(&GsPartsDetour), reinterpret_cast<void**>(&g_gsPartsOrig)) == MH_OK && vyhook::On(f) == MH_OK;
++                    MH_CreateHook(f, VY_DETOUR(GsPartsDetour), VY_ORIG(g_gsPartsOrig)) == MH_OK && vyhook::On(f) == MH_OK;
+     shvi::api()->log(ok ? "trainer: gun shop parts list: ok" : "trainer: gun shop parts list: OFF (game build differs)");
+ }
+ static void GsSaleHooks(unsigned char* base, unsigned long long size) {
+     static constexpr unsigned char kHead[14] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78};
+     unsigned char *store = base + 0x04A83450u, *report = base + 0x044CB060u;
+     const bool ok = size > 0x04A83500u && !std::memcmp(store, kHead, 14) && !std::memcmp(report, kHead, 14) &&
+-                    MH_CreateHook(report, reinterpret_cast<void*>(&GsReportDetour), reinterpret_cast<void**>(&g_gsReportOrig)) == MH_OK && vyhook::On(report) == MH_OK &&
+-                    MH_CreateHook(store, reinterpret_cast<void*>(&GsStoreDetour), reinterpret_cast<void**>(&g_gsStoreOrig)) == MH_OK && vyhook::On(store) == MH_OK;
++                    MH_CreateHook(report, VY_DETOUR(GsReportDetour), VY_ORIG(g_gsReportOrig)) == MH_OK && vyhook::On(report) == MH_OK &&
++                    MH_CreateHook(store, VY_DETOUR(GsStoreDetour), VY_ORIG(g_gsStoreOrig)) == MH_OK && vyhook::On(store) == MH_OK;
+     wardhook::gsSafe.store(ok);
+     shvi::api()->log(ok ? "trainer: gun shop sale hooks: ok" : "trainer: gun shop sale hooks: FAILED (game build differs), the gun shop stays closed");
+ }
+@@ -6351,7 +6330,7 @@
+     }
+     return false;
+ }
+-void WardColl(void* ctx) {
++void __fastcall WardColl(void* ctx) {
+     unsigned long long c[2] = {}, a[3] = {};
+     const bool on = GetTickCount() < wardhook::unlockUntil.load() && vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) &&
+                     vicat::SnapRead(a, c[0], 24) && (FromWardrobeList() || (wardhook::unlockShop.load() && FromMenuLibrary()));
+@@ -6410,7 +6389,7 @@
+     std::snprintf(b, sizeof(b), "trainer: UNLOCKED WARDROBE list: %d owned, %zu added (collection %d)", count, g_fakeIds.size(), handle);
+     shvi::api()->log(b);
+ }
+-void WardItem(void* ctx) {
++void __fastcall WardItem(void* ctx) {
+     if (wardhook::unlockOn.load(std::memory_order_relaxed) >= 0 && GetTickCount() < wardhook::unlockUntil.load(std::memory_order_relaxed)) {
+         unsigned long long c[2] = {}, a[3] = {};
+         if (vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(a, c[0], 24)) {
+@@ -6455,14 +6434,14 @@
+         shvi::api()->log(mb);
+     }
+     if (size > 0x03E857E0u && std::memcmp(base + 0x03E857D0u, kTimer, 14) == 0 &&
+-        MH_CreateHook(base + 0x03E857D0u, reinterpret_cast<void*>(&WardTimer), reinterpret_cast<void**>(&g_timerOrig)) == MH_OK &&
++        MH_CreateHook(base + 0x03E857D0u, VY_DETOUR(WardTimer), VY_ORIG(g_timerOrig)) == MH_OK &&
+         vyhook::On(base + 0x03E857D0u) == MH_OK)
+         wardhook::askReady.store(1);
+     shvi::api()->log(wardhook::askReady.load() ? "trainer: wardrobe timer hook: ok" : "trainer: wardrobe timer hook: FAILED");
+     static constexpr unsigned char kColl[14] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xce, 0x78};
+     if (std::memcmp(base + 0x03E89D00u, kColl, 14) == 0 && std::memcmp(base + 0x03E8A640u, kColl, 14) == 0 &&
+-        MH_CreateHook(base + 0x03E8A640u, reinterpret_cast<void*>(&WardItem), reinterpret_cast<void**>(&g_itemOrig)) == MH_OK &&
+-        MH_CreateHook(base + 0x03E89D00u, reinterpret_cast<void*>(&WardColl), reinterpret_cast<void**>(&g_collOrig)) == MH_OK &&
++        MH_CreateHook(base + 0x03E8A640u, VY_DETOUR(WardItem), VY_ORIG(g_itemOrig)) == MH_OK &&
++        MH_CreateHook(base + 0x03E89D00u, VY_DETOUR(WardColl), VY_ORIG(g_collOrig)) == MH_OK &&
+         vyhook::On(base + 0x03E8A640u) == MH_OK && vyhook::On(base + 0x03E89D00u) == MH_OK)
+         wardhook::unlockReady.store(1);
+     shvi::api()->log(wardhook::unlockReady.load() ? "trainer: wardrobe list hooks: ok" : "trainer: wardrobe list hooks: FAILED");
+@@ -6478,8 +6457,8 @@
+     }
+     {
+         int got = 0;
+-        const std::pair<unsigned, std::pair<void*, NativeFn*>> hs[2] = {{0x04BCF540u, {reinterpret_cast<void*>(&CjpDetour), &g_cjpOrig}},
+-                                                                         {0x04BCF5A0u, {reinterpret_cast<void*>(&CjrDetour), &g_cjrOrig}}};
++        const std::pair<unsigned, std::pair<void*, NativeFn*>> hs[2] = {{0x04BCF540u, {VY_DETOUR(CjpDetour), &g_cjpOrig}},
++                                                                         {0x04BCF5A0u, {VY_DETOUR(CjrDetour), &g_cjrOrig}}};
+         for (const auto& hk : hs) {
+             unsigned char* at = base + hk.first;
+             bool shape = false;
+@@ -6492,15 +6471,15 @@
+         unsigned char* at = base + 0x04A85CC0u;
+         bool shape = false;
+         for (int j = 0; j < 14; ++j) shape |= at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10;
+-        const bool st = shape && MH_CreateHook(at, reinterpret_cast<void*>(&ShopTypesDetour), reinterpret_cast<void**>(&g_shopTypesOrig)) == MH_OK && vyhook::On(at) == MH_OK;
++        const bool st = shape && MH_CreateHook(at, VY_DETOUR(ShopTypesDetour), VY_ORIG(g_shopTypesOrig)) == MH_OK && vyhook::On(at) == MH_OK;
+         shvi::api()->log(st ? "trainer: mechanic parts counter: on" : "trainer: mechanic parts counter: FAILED");
+         at = base + 0x04A84430u, shape = false;
+         for (int j = 0; j < 14; ++j) shape |= at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10;
+-        const bool sc = shape && MH_CreateHook(at, reinterpret_cast<void*>(&SlotItemsDetour), reinterpret_cast<void**>(&g_slotItemsOrig)) == MH_OK && vyhook::On(at) == MH_OK;
++        const bool sc = shape && MH_CreateHook(at, VY_DETOUR(SlotItemsDetour), VY_ORIG(g_slotItemsOrig)) == MH_OK && vyhook::On(at) == MH_OK;
+         shvi::api()->log(sc ? "trainer: mechanic slot counter: on" : "trainer: mechanic slot counter: FAILED");
+         int crGot = 0;
+-        const std::pair<unsigned, std::pair<void*, NativeFn*>> crs[2] = {{0x03216F20u, {reinterpret_cast<void*>(&CrStartDetour), &g_crStartOrig}},
+-                                                                          {0x03217170u, {reinterpret_cast<void*>(&CrUpdateDetour), &g_crUpdateOrig}}};
++        const std::pair<unsigned, std::pair<void*, NativeFn*>> crs[2] = {{0x03216F20u, {VY_DETOUR(CrStartDetour), &g_crStartOrig}},
++                                                                          {0x03217170u, {VY_DETOUR(CrUpdateDetour), &g_crUpdateOrig}}};
+         static constexpr unsigned char kCrHead[9] = {0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec};
+         for (const auto& hk : crs) {
+             unsigned char* p = base + hk.first;
+@@ -6510,13 +6489,13 @@
+         wardhook::wheelFollow = &WheelFollow;
+         {
+             static const struct { unsigned rva; unsigned char head[9]; void* fn; } kB[3] = {
+-                {0x02F5A3D0u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0xf6, 0x41, 0x2c}, reinterpret_cast<void*>(&BrainCheckDetour<0>)},
+-                {0x02F5A390u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xd7}, reinterpret_cast<void*>(&BrainCheckDetour<1>)},
+-                {0x02F59F80u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x4c, 0x89, 0xc6}, reinterpret_cast<void*>(&BrainCheckDetour<2>)}};
++                {0x02F5A3D0u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0xf6, 0x41, 0x2c}, VY_DETOUR(BrainCheckDetour<0>)},
++                {0x02F5A390u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xd7}, VY_DETOUR(BrainCheckDetour<1>)},
++                {0x02F59F80u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x4c, 0x89, 0xc6}, VY_DETOUR(BrainCheckDetour<2>)}};
+             int got = 0;
+             for (int k = 0; k < 3; ++k) {
+                 unsigned char* p = base + kB[k].rva;
+-                if (std::memcmp(p, kB[k].head, 9) == 0 && MH_CreateHook(p, kB[k].fn, reinterpret_cast<void**>(&g_brainOrig[k])) == MH_OK && vyhook::On(p) == MH_OK) ++got;
++                if (std::memcmp(p, kB[k].head, 9) == 0 && MH_CreateHook(p, kB[k].fn, VY_ORIG(g_brainOrig[k])) == MH_OK && vyhook::On(p) == MH_OK) ++got;
+             }
+             wardhook::brainHooks.store(got);
+             char bb[80];
+@@ -6524,7 +6503,7 @@
+             shvi::api()->log(bb);
+             static constexpr unsigned char kSs[8] = {0x56, 0x48, 0x83, 0xec, 0x20, 0x4c, 0x8b, 0x05};
+             unsigned char* ps = base + 0x029DE990u;
+-            const bool ss = std::memcmp(ps, kSs, sizeof(kSs)) == 0 && MH_CreateHook(ps, reinterpret_cast<void*>(&ScriptStartDetour), reinterpret_cast<void**>(&g_ssOrig)) == MH_OK &&
++            const bool ss = std::memcmp(ps, kSs, sizeof(kSs)) == 0 && MH_CreateHook(ps, VY_DETOUR(ScriptStartDetour), VY_ORIG(g_ssOrig)) == MH_OK &&
+                             vyhook::On(ps) == MH_OK;
+             if (ss) wardhook::shopStart = &ShopStartHere, g_ssBase = base, wardhook::dumpShopArg = &DumpShopArg;
+             wardhook::askRootsLog = &AskRootsLog;
+@@ -6543,14 +6522,14 @@
+         static constexpr unsigned char kFind[11] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x89, 0xd6, 0x48, 0x89, 0xcf};
+         unsigned char* at = base + 0x00B1ED80u;
+         const bool ok = size > 0x00B1EE00u && std::memcmp(at, kFind, 11) == 0 &&
+-                        MH_CreateHook(at, reinterpret_cast<void*>(&ItemFindHook), reinterpret_cast<void**>(&g_itemFindOrig)) == MH_OK && vyhook::On(at) == MH_OK;
++                        MH_CreateHook(at, VY_DETOUR(ItemFindHook), VY_ORIG(g_itemFindOrig)) == MH_OK && vyhook::On(at) == MH_OK;
+         shvi::api()->log(ok ? "trainer: wardrobe item copies hook: ok" : "trainer: wardrobe item copies hook: FAILED (game build differs)");
+     }
+     if (false) {
+         static constexpr unsigned char kKit[10] = {0x0f, 0xb6, 0xc1, 0x48, 0x8d, 0x0c, 0x40, 0xc1, 0xe1, 0x04};
+         unsigned char* at = base + 0x03E479A0u;
+         const bool ok = size > 0x03E479C0u && std::memcmp(at, kKit, 10) == 0 &&
+-                        MH_CreateHook(at, reinterpret_cast<void*>(&KitFindHook), reinterpret_cast<void**>(&g_kitFindOrig)) == MH_OK && vyhook::On(at) == MH_OK;
++                        MH_CreateHook(at, VY_DETOUR(KitFindHook), VY_ORIG(g_kitFindOrig)) == MH_OK && vyhook::On(at) == MH_OK;
+         if (!ok) g_kitFindOrig = nullptr;
+         shvi::api()->log(ok ? "trainer: wardrobe kit copies hook: ok" : "trainer: wardrobe kit copies hook: FAILED (game build differs)");
+     }
+@@ -6563,14 +6542,14 @@
+         unsigned char* at = base + 0x03E85BC0u;
+         bool shape = false;
+         for (int j = 0; j < 14; ++j) shape |= at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10;
+-        const bool ok = shape && MH_CreateHook(at, reinterpret_cast<void*>(&KitsHook), reinterpret_cast<void**>(&g_kitsOrig)) == MH_OK && vyhook::On(at) == MH_OK;
++        const bool ok = shape && MH_CreateHook(at, VY_DETOUR(KitsHook), VY_ORIG(g_kitsOrig)) == MH_OK && vyhook::On(at) == MH_OK;
+         shvi::api()->log(ok ? "trainer: wardrobe any-body hook: ok" : "trainer: wardrobe any-body hook: FAILED (game build differs)");
+     }
+     {
+         unsigned char* at = base + 0x044CB930u;
+         bool shape = false;
+         for (int j = 0; j < 14; ++j) shape |= at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10;
+-        if (!shape || MH_CreateHook(at, reinterpret_cast<void*>(&WardVisible), reinterpret_cast<void**>(&g_visOrig)) != MH_OK || vyhook::On(at) != MH_OK)
++        if (!shape || MH_CreateHook(at, VY_DETOUR(WardVisible), VY_ORIG(g_visOrig)) != MH_OK || vyhook::On(at) != MH_OK)
+             shvi::api()->log("trainer: wardrobe visible hook: FAILED");
+         wardhook::report = &OwnRestore;
+         wardhook::waitLonger = &WaitPatch;
+@@ -6587,25 +6566,25 @@
+         static constexpr unsigned char kHead[16] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78, 0x3C};
+         unsigned char* at = base + 0x04A84790u;
+         const bool on = g_mechSizeBase && size > 0x04A847A0u && !std::memcmp(at, kHead, sizeof(kHead)) &&
+-                        MH_CreateHook(at, reinterpret_cast<void*>(&ModListDetour), reinterpret_cast<void**>(&g_modListOrig)) == MH_OK && vyhook::On(at) == MH_OK;
++                        MH_CreateHook(at, VY_DETOUR(ModListDetour), VY_ORIG(g_modListOrig)) == MH_OK && vyhook::On(at) == MH_OK;
+         wardtabs::g_mechSectOn.store(on);
+         shvi::api()->log(on ? "trainer: mechanic sections: on" : "trainer: mechanic sections: OFF, the tabs stay one long list");
+     }
+     static constexpr unsigned char kCond[24] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xce, 0x78, 0x2f, 0x48, 0x8d, 0x3d, 0x8a, 0x37, 0x5d, 0x06, 0x48, 0x89};
+     if (size > 0x04500D60u && std::memcmp(base + 0x04500D40u, kCond, 24) == 0 &&
+-        MH_CreateHook(base + 0x04500D40u, reinterpret_cast<void*>(&CondSettings), reinterpret_cast<void**>(&g_condOrig)) == MH_OK &&
++        MH_CreateHook(base + 0x04500D40u, VY_DETOUR(CondSettings), VY_ORIG(g_condOrig)) == MH_OK &&
+         vyhook::On(base + 0x04500D40u) == MH_OK)
+         condhook::ready.store(1);
+     shvi::api()->log(condhook::ready.load() ? "trainer: player stats hook: ok" : "trainer: player stats hook: FAILED");
+     {
+-        static void (*const kFn[7])(void*) = {&WardCheck<0>, &WardCheck<1>, &WardCheck<2>, &WardCheck<3>, &WardCheck<4>, &WardCheck<5>, &WardCheck<6>};
++        void* const kFn[7] = {VY_DETOUR(WardCheck<0>), VY_DETOUR(WardCheck<1>), VY_DETOUR(WardCheck<2>), VY_DETOUR(WardCheck<3>), VY_DETOUR(WardCheck<4>), VY_DETOUR(WardCheck<5>), VY_DETOUR(WardCheck<6>)};
+         int hooked = 0;
+         for (int i = 0; i < 7; ++i) {
+             unsigned char* at = base + g_chk[i].rva;
+             bool shape = false;
+             for (int j = 0; j < 14; ++j) shape |= at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10;
+             shape |= at[0] == 0xE9;
+-            if (!shape || MH_CreateHook(at, reinterpret_cast<void*>(kFn[i]), reinterpret_cast<void**>(&g_chk[i].orig)) != MH_OK || vyhook::On(at) != MH_OK) g_chk[i].orig = nullptr, ++hooked;
++            if (!shape || MH_CreateHook(at, kFn[i], VY_ORIG(g_chk[i].orig)) != MH_OK || vyhook::On(at) != MH_OK) g_chk[i].orig = nullptr, ++hooked;
+         }
+         char hb[96];
+         std::snprintf(hb, sizeof(hb), "trainer: wardrobe check log: %d of 7 checks watched", 7 - hooked);
+@@ -6613,11 +6592,11 @@
+         HookItemTrace(base, std::make_integer_sequence<int, kTraceN>{});
+     }
+     int got = 0;
+-    if (MH_CreateHook(base + kOpen, reinterpret_cast<void*>(&WardOpen), reinterpret_cast<void**>(&g_openOrig)) == MH_OK &&
++    if (MH_CreateHook(base + kOpen, VY_DETOUR(WardOpen), VY_ORIG(g_openOrig)) == MH_OK &&
+         vyhook::On(base + kOpen) == MH_OK)
+         got = 1;
+     if (got && size >= kPrompt + 16 && std::memcmp(base + kPrompt, kPromptBytes, 16) == 0 &&
+-        MH_CreateHook(base + kPrompt, reinterpret_cast<void*>(&WardPrompt), reinterpret_cast<void**>(&g_promptOrig)) == MH_OK &&
++        MH_CreateHook(base + kPrompt, VY_DETOUR(WardPrompt), VY_ORIG(g_promptOrig)) == MH_OK &&
+         vyhook::On(base + kPrompt) == MH_OK)
+         got = 2;
+     moviehook::Install(base, size);
+--- a/samples/trainer/trainer_mapfix.inc
++++ b/samples/trainer/trainer_mapfix.inc
+@@ -25,8 +25,8 @@
+     return !p || At<unsigned char (__fastcall*)(void*, unsigned, unsigned)>(0x0006E5D0)(Val<void*>(p + 0x20), Val<unsigned short>(p + 0x28), app) != 0;
+ }
+ 
+-static void (*o_row)(unsigned char*, unsigned) = nullptr;
+-static void D_row(unsigned char* self, unsigned a) {
++static void (__fastcall* o_row)(unsigned char*, unsigned) = nullptr;
++static void __fastcall D_row(unsigned char* self, unsigned a) {
+     o_row(self, a);
+     static std::atomic<int> said{0};
+     char b[160];
+@@ -71,8 +71,8 @@
+     std::snprintf(b, sizeof(b), "trainer: map: its button was switched off by %X %X %X %X %X %X", at[0], at[1], at[2], at[3], at[4], at[5]);
+     shvi::api()->log(b);
+ }
+-static void (*o_off)(unsigned char*, const unsigned*) = nullptr;
+-static void D_off(unsigned char* rec, const unsigned* why) {
++static void (__fastcall* o_off)(unsigned char*, const unsigned*) = nullptr;
++static void __fastcall D_off(unsigned char* rec, const unsigned* why) {
+     if (Val<unsigned>(rec + 0x58) != kMapAction || !(rec[0x88] & 2)) { o_off(rec, why); return; }
+     SayWho(static_cast<void**>(_AddressOfReturnAddress()));
+     static std::atomic<unsigned> kept{0};
+@@ -94,8 +94,8 @@
+     const bool same = std::memcmp(base + 0x02356DA0, kRow, sizeof(kRow)) == 0 && std::memcmp(base + 0x023AD230, kSet, sizeof(kSet)) == 0 &&
+                       std::memcmp(base + 0x000FCE80, kCond, sizeof(kCond)) == 0 && base[0x00450900] == 0xE9;
+     const auto put = [&](std::size_t rva, void* det, void** orig) { return MH_CreateHook(base + rva, det, orig) == MH_OK && vyhook::On(base + rva) == MH_OK; };
+-    const bool row = same && put(0x02356DA0, reinterpret_cast<void*>(&D_row), reinterpret_cast<void**>(&o_row));
+-    const bool off = same && std::memcmp(base + 0x05091DE0, kOff, sizeof(kOff)) == 0 && put(0x05091DE0, reinterpret_cast<void*>(&D_off), reinterpret_cast<void**>(&o_off));
++    const bool row = same && put(0x02356DA0, VY_DETOUR(D_row), VY_ORIG(o_row));
++    const bool off = same && std::memcmp(base + 0x05091DE0, kOff, sizeof(kOff)) == 0 && put(0x05091DE0, VY_DETOUR(D_off), VY_ORIG(o_off));
+     char b[120];
+     std::snprintf(b, sizeof(b), "trainer: map: pause menu row %s, M key %s", row ? "ok" : "FAILED (game build differs)", off ? "ok" : "FAILED (game build differs)");
+     shvi::api()->log(b);
+--- a/samples/trainer/trainer_mechforce.inc
++++ b/samples/trainer/trainer_mechforce.inc
+@@ -97,7 +97,7 @@
+     }
+     return r;
+ }
+-static void GuidDetour(void* ctx) {
++static void __fastcall GuidDetour(void* ctx) {
+     const auto* a = *static_cast<const std::uint64_t* const*>(ctx);
+     if (a && static_cast<unsigned>(a[0]) && static_cast<unsigned>(a[0]) == wardhook::worldshopsTid.load()) {
+         g_seenLo.store(a[1]), g_seenHi.store(a[2]);
+@@ -311,14 +311,14 @@
+         unsigned char* p = base + rva;
+         return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && vyhook::On(p) == MH_OK;
+     };
+-    const bool e = put(0x05258AF0u, kEval, sizeof(kEval), reinterpret_cast<void*>(&EvalDetour), reinterpret_cast<void**>(&g_evalOrig));
+-    const bool k = put(0x01A358E0u, kBlock, sizeof(kBlock), reinterpret_cast<void*>(&BlockDetour), reinterpret_cast<void**>(&g_blockOrig));
+-    const bool c = put(0x01B9BA00u, kMake, sizeof(kMake), reinterpret_cast<void*>(&CreateDetour), reinterpret_cast<void**>(&g_createOrig));
+-    const bool g = put(0x03E912E0u, kGuid, sizeof(kGuid), reinterpret_cast<void*>(&GuidDetour), reinterpret_cast<void**>(&g_guidOrig));
++    const bool e = put(0x05258AF0u, kEval, sizeof(kEval), VY_DETOUR(EvalDetour), VY_ORIG(g_evalOrig));
++    const bool k = put(0x01A358E0u, kBlock, sizeof(kBlock), VY_DETOUR(BlockDetour), VY_ORIG(g_blockOrig));
++    const bool c = put(0x01B9BA00u, kMake, sizeof(kMake), VY_DETOUR(CreateDetour), VY_ORIG(g_createOrig));
++    const bool g = put(0x03E912E0u, kGuid, sizeof(kGuid), VY_DETOUR(GuidDetour), VY_ORIG(g_guidOrig));
+     if (!e) g_evalOrig = nullptr;
+-    const bool cam = put(0x008F3A30u, kPitch, sizeof(kPitch), reinterpret_cast<void*>(&PitchDetour), reinterpret_cast<void**>(&g_pitchOrig));
++    const bool cam = put(0x008F3A30u, kPitch, sizeof(kPitch), VY_DETOUR(PitchDetour), VY_ORIG(g_pitchOrig));
+     wardhook::camFreeOk = cam;
+-    if (!put(0x0547E020u, kSwim, sizeof(kSwim), reinterpret_cast<void*>(&SwimDetour), reinterpret_cast<void**>(&g_swimOrig))) shvi::api()->log("trainer: fly under water hook: FAILED (bytes differ)");
++    if (!put(0x0547E020u, kSwim, sizeof(kSwim), VY_DETOUR(SwimDetour), VY_ORIG(g_swimOrig))) shvi::api()->log("trainer: fly under water hook: FAILED (bytes differ)");
+     shvi::api()->log(cam ? "trainer: fly camera hook: on" : "trainer: fly camera hook: FAILED (bytes differ)");
+     char b[120];
+     std::snprintf(b, sizeof(b), "trainer: mechanic here hooks: shop tests %s, blocks %s, made %s, script owner %s", e ? "ok" : "FAILED", k ? "ok" : "FAILED", c ? "ok" : "FAILED", g ? "ok" : "FAILED");
+--- a/samples/trainer/trainer_mechsize.inc
++++ b/samples/trainer/trainer_mechsize.inc
+@@ -75,7 +75,7 @@
+ }
+ std::atomic<unsigned> g_mechBikeSlots{0};
+ int MechUnsoldSeh(unsigned char* base, unsigned ent, unsigned slot, MechArr* out) {
+-    static thread_local void* add[2048];
++    static thread_local const std::unique_ptr<void*[]> add(new void*[2048]());
+     struct { unsigned cap, count; unsigned* data; } all{};
+     const auto release = reinterpret_cast<void (__fastcall*)(void*)>(base + 0x04D9C130u);
+     int n = 0;
+@@ -106,7 +106,7 @@
+             out->data = d, out->cap = need;
+             if (old && old != reinterpret_cast<void**>(out + 1)) release(old);
+         }
+-        std::memcpy(out->data + out->count, add, 8ull * static_cast<unsigned>(n));
++        std::memcpy(out->data + out->count, add.get(), 8ull * static_cast<unsigned>(n));
+         out->count = need;
+         return n;
+     } VY_EXCEPT (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+@@ -437,24 +437,24 @@
+     static const unsigned char kPlain[][12] = {{0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, {0x56, 0x85, 0xD2, 0x0F, 0x84, 0x90, 0, 0, 0, 0x80, 0x79, 0x20},
+                                                {0x48, 0x89, 0xC8, 0x48, 0x89, 0xD1, 0x48, 0x89, 0xC2, 0xE9, 0x12, 0}};
+     const H hs[] = {
+-        {0x03817A10u, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x4C, 0x89, 0xCE}, reinterpret_cast<void*>(&MechListHook), reinterpret_cast<void**>(&g_mechListOrig)},
+-        {0x03816DB0u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechSlotsHook), reinterpret_cast<void**>(&g_mechSlotsOrig)},
+-        {0x05E8C010u, {0x56, 0x48, 0x83, 0xEC, 0x30, 0x89, 0xCA, 0x48, 0x8B, 0x0D, 0x9A, 0x7E}, reinterpret_cast<void*>(&MechCatHook), reinterpret_cast<void**>(&g_mechCatOrig)},
+-        {0x020A0680u, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x89, 0xCE, 0xE8, 0x83, 0xE2, 0x89}, reinterpret_cast<void*>(&MechCostN), reinterpret_cast<void**>(&g_mechCostN)},
+-        {0x01907320u, {0x56, 0x57, 0x53, 0x85, 0xD2, 0x0F, 0x88, 0xCE, 0x00, 0x00, 0x00, 0x48}, reinterpret_cast<void*>(&MechCostAt), reinterpret_cast<void**>(&g_mechCostAt)},
+-        {0x03E9EE30u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechCostAll), reinterpret_cast<void**>(&g_mechCostAll)},
+-        {0x03EA7410u, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x89}, reinterpret_cast<void*>(&MechQtyGuid), reinterpret_cast<void**>(&g_mechQtyGuid)},
+-        {0x03EA75E0u, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, 0x89, 0xD7}, reinterpret_cast<void*>(&MechQtyItem), reinterpret_cast<void**>(&g_mechQtyItem)},
+-        {0x01D1D9F0u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechInfoHook), reinterpret_cast<void**>(&g_mechInfoOrig)},
+-        {0x04ABE000u, {0x56, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08}, reinterpret_cast<void*>(&MechAddHook), reinterpret_cast<void**>(&g_mechAddOrig)},
+-        {0x04AA5360u, {0x56, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08}, reinterpret_cast<void*>(&MechDropHook), reinterpret_cast<void**>(&g_mechDropOrig)},
+-        {0x03EA0790u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechBuyChkHook), reinterpret_cast<void**>(&g_mechBuyChkOrig)},
+-        {0x03EADBD0u, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x00, 0x02, 0x00, 0x00, 0x48, 0x89}, reinterpret_cast<void*>(&MechBuyHook), reinterpret_cast<void**>(&g_mechBuyOrig)},
+-        {0x03EA2930u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechReqAHook), reinterpret_cast<void**>(&g_mechReqA)},
+-        {0x03EA3E20u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechReqBHook), reinterpret_cast<void**>(&g_mechReqB)},
+-        {0x03EA2490u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, reinterpret_cast<void*>(&MechReqCHook), reinterpret_cast<void**>(&g_mechReqC)},
+-        {0x03339860u, {0x56, 0x57, 0x53, 0x41, 0x89, 0xD0, 0x48, 0x8B, 0x15, 0x3B, 0x02, 0x88}, reinterpret_cast<void*>(&MechPayHook), reinterpret_cast<void**>(&g_mechPayOrig)},
+-        {0x013B6F50u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC}, reinterpret_cast<void*>(&MechGiveHook), reinterpret_cast<void**>(&g_mechGiveOrig)},
++        {0x03817A10u, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x4C, 0x89, 0xCE}, VY_DETOUR(MechListHook), VY_ORIG(g_mechListOrig)},
++        {0x03816DB0u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechSlotsHook), VY_ORIG(g_mechSlotsOrig)},
++        {0x05E8C010u, {0x56, 0x48, 0x83, 0xEC, 0x30, 0x89, 0xCA, 0x48, 0x8B, 0x0D, 0x9A, 0x7E}, VY_DETOUR(MechCatHook), VY_ORIG(g_mechCatOrig)},
++        {0x020A0680u, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x89, 0xCE, 0xE8, 0x83, 0xE2, 0x89}, VY_DETOUR(MechCostN), VY_ORIG(g_mechCostN)},
++        {0x01907320u, {0x56, 0x57, 0x53, 0x85, 0xD2, 0x0F, 0x88, 0xCE, 0x00, 0x00, 0x00, 0x48}, VY_DETOUR(MechCostAt), VY_ORIG(g_mechCostAt)},
++        {0x03E9EE30u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechCostAll), VY_ORIG(g_mechCostAll)},
++        {0x03EA7410u, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x89}, VY_DETOUR(MechQtyGuid), VY_ORIG(g_mechQtyGuid)},
++        {0x03EA75E0u, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, 0x89, 0xD7}, VY_DETOUR(MechQtyItem), VY_ORIG(g_mechQtyItem)},
++        {0x01D1D9F0u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechInfoHook), VY_ORIG(g_mechInfoOrig)},
++        {0x04ABE000u, {0x56, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08}, VY_DETOUR(MechAddHook), VY_ORIG(g_mechAddOrig)},
++        {0x04AA5360u, {0x56, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08}, VY_DETOUR(MechDropHook), VY_ORIG(g_mechDropOrig)},
++        {0x03EA0790u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechBuyChkHook), VY_ORIG(g_mechBuyChkOrig)},
++        {0x03EADBD0u, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x00, 0x02, 0x00, 0x00, 0x48, 0x89}, VY_DETOUR(MechBuyHook), VY_ORIG(g_mechBuyOrig)},
++        {0x03EA2930u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechReqAHook), VY_ORIG(g_mechReqA)},
++        {0x03EA3E20u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechReqBHook), VY_ORIG(g_mechReqB)},
++        {0x03EA2490u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}, VY_DETOUR(MechReqCHook), VY_ORIG(g_mechReqC)},
++        {0x03339860u, {0x56, 0x57, 0x53, 0x41, 0x89, 0xD0, 0x48, 0x8B, 0x15, 0x3B, 0x02, 0x88}, VY_DETOUR(MechPayHook), VY_ORIG(g_mechPayOrig)},
++        {0x013B6F50u, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC}, VY_DETOUR(MechGiveHook), VY_ORIG(g_mechGiveOrig)},
+     };
+     bool same = size > 0x04D9C200u && !std::memcmp(base + 0x03817190u, kPlain[0], 12) && !std::memcmp(base + 0x01A1FCE0u, kPlain[1], 12) && !std::memcmp(base + 0x04D9C140u, kPlain[2], 12) && base[0x04D9C130u] == 0xE9;
+     for (const H& h : hs) same = same && !std::memcmp(base + h.rva, h.head, 12);
+--- a/samples/trainer/trainer_mesh.h
++++ b/samples/trainer/trainer_mesh.h
+@@ -2,7 +2,7 @@
+ #include <cstddef>
+ #include <vector>
+ namespace pedmesh {
+-using ReadFn = bool (__fastcall*)(void* dst, unsigned long long src, std::size_t n);
++using ReadFn = bool (*)(void* dst, unsigned long long src, std::size_t n);
+ void SetReader(ReadFn fn);
+ struct View { float m[12]; };
+ bool FitView(const float (*world)[3], const float (*screen)[2], int n, const float cam[3], const float right[3], const float fwd[3], const float up[3], View& out);
+--- a/samples/trainer/trainer_mny_wep.inc
++++ b/samples/trainer/trainer_mny_wep.inc
+@@ -168,7 +168,7 @@
+ 
+ struct Pad { unsigned short buttons = 0; unsigned char lt = 0, rt = 0; short lx = 0, ly = 0; bool ok = false; };
+ inline Pad ReadPad() {
+-    using GetFn = unsigned long(__stdcall*)(unsigned long, void*);
++    using GetFn = std::uint32_t(__stdcall*)(std::uint32_t, void*);
+     static GetFn get = nullptr;
+     static bool tried = false;
+     if (!tried) {
+@@ -176,9 +176,9 @@
+         for (const char* dll : {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"})
+             if (HMODULE mod = LoadLibraryA(dll)) { get = reinterpret_cast<GetFn>(GetProcAddress(mod, "XInputGetState")); if (get) break; }
+     }
+-    struct { unsigned long packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; } s{};
++    struct { std::uint32_t packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; } s{};
+     Pad p;
+-    for (unsigned long i = 0; get && i < 4; ++i)
++    for (std::uint32_t i = 0; get && i < 4; ++i)
+         if (get(i, &s) == 0) { p.buttons = s.buttons; p.lt = s.lt; p.rt = s.rt; p.lx = s.lx; p.ly = s.ly; p.ok = true; break; }
+     struct EnginePad { unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
+     using EngineFn = unsigned(__cdecl*)(EnginePad*);
+--- a/samples/trainer/trainer_phonenative.inc
++++ b/samples/trainer/trainer_phonenative.inc
+@@ -190,7 +190,7 @@
+     static const unsigned char want[] = {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xEC,0x78,0x01,0x00,0x00};
+     MH_Initialize();
+     g_postHooked = std::memcmp(base + kPostEvent, want, sizeof(want)) == 0 &&
+-                   MH_CreateHook(base + kPostEvent, reinterpret_cast<void*>(&HPostHub), reinterpret_cast<void**>(&oPost)) == MH_OK &&
++                   MH_CreateHook(base + kPostEvent, VY_DETOUR(HPostHub), VY_ORIG(oPost)) == MH_OK &&
+                    vyhook::On(base + kPostEvent) == MH_OK ? 1 : -1;
+     return g_postHooked > 0;
+ }
+@@ -421,14 +421,14 @@
+     g_base = base;
+     struct H { const char* name; std::uint32_t rva; const char* bytes; void* det; void** orig; };
+     const H hs[] = {
+-        {"EnumerateCollection", kEnumColl, "41574156415541545657555348 81EC28010000", reinterpret_cast<void*>(&HEnum), reinterpret_cast<void**>(&oEnum)},
+-        {"GetItemAt", kGetItem, "4157415656575553 4881ECC80000004C8B32", reinterpret_cast<void*>(&HItem), reinterpret_cast<void**>(&oItem)},
+-        {"ResolveLocalizedText", kResolveText, "5657 4883EC28488BB99001000041 89D0", reinterpret_cast<void*>(&HText), reinterpret_cast<void**>(&oText)},
+-        {"CopyPropToUi", kCopyProp, "41574156415541545657555348 81EC88000000", reinterpret_cast<void*>(&HCopy), reinterpret_cast<void**>(&oCopy)},
+-        {"UIImage GetLoadState", kImgState, "565753 4883EC304889CE488DB970010000", reinterpret_cast<void*>(&HState), reinterpret_cast<void**>(&oState)},
+-        {"UIImage ApplyTexture", kImgApply, "41574156415541545657555348 83EC48", reinterpret_cast<void*>(&HApply), reinterpret_cast<void**>(&oApply)},
+-        {"LoadTiledTexture", kLoadTiled, "4156565753 4883EC584889CF4C89C1", reinterpret_cast<void*>(&HLoad), reinterpret_cast<void**>(&oLoad)},
+-        {"GetCount", kGetCount, "565753 4883EC30488D9918FFFFFF4889CE", reinterpret_cast<void*>(&HCount), reinterpret_cast<void**>(&oCount)},
++        {"EnumerateCollection", kEnumColl, "41574156415541545657555348 81EC28010000", VY_DETOUR(HEnum), VY_ORIG(oEnum)},
++        {"GetItemAt", kGetItem, "4157415656575553 4881ECC80000004C8B32", VY_DETOUR(HItem), VY_ORIG(oItem)},
++        {"ResolveLocalizedText", kResolveText, "5657 4883EC28488BB99001000041 89D0", VY_DETOUR(HText), VY_ORIG(oText)},
++        {"CopyPropToUi", kCopyProp, "41574156415541545657555348 81EC88000000", VY_DETOUR(HCopy), VY_ORIG(oCopy)},
++        {"UIImage GetLoadState", kImgState, "565753 4883EC304889CE488DB970010000", VY_DETOUR(HState), VY_ORIG(oState)},
++        {"UIImage ApplyTexture", kImgApply, "41574156415541545657555348 83EC48", VY_DETOUR(HApply), VY_ORIG(oApply)},
++        {"LoadTiledTexture", kLoadTiled, "4156565753 4883EC584889CF4C89C1", VY_DETOUR(HLoad), VY_ORIG(oLoad)},
++        {"GetCount", kGetCount, "565753 4883EC30488D9918FFFFFF4889CE", VY_DETOUR(HCount), VY_ORIG(oCount)},
+     };
+     char b[200];
+     for (const H& h : hs) {
+--- a/samples/trainer/trainer_replay.inc
++++ b/samples/trainer/trainer_replay.inc
+@@ -9,7 +9,7 @@
+     static bool MrHead(const std::filesystem::path& ver, std::string* title, float* pct, unsigned long long* when) {
+         std::error_code ec;
+         if (!std::filesystem::exists(ver / "manifest", ec) || !std::filesystem::exists(ver / "1", ec)) return false;
+-        std::ifstream in(ver / "0", std::ios::binary);
++        vyIfstream in(ver / "0", std::ios::binary);
+         unsigned char h[0x170] = {};
+         in.read(reinterpret_cast<char*>(h), sizeof(h));
+         if (in.gcount() != static_cast<std::streamsize>(sizeof(h)) || std::memcmp(h, "ASAV", 4) != 0) return false;
+@@ -107,7 +107,7 @@
+         std::error_code ec;
+         fs::create_directories(to, ec);
+         if (ec) return false;
+-        auto all = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
++        auto all = [](const fs::path& p) { vyIfstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
+         int n = 0;
+         fs::directory_iterator it(from, ec);
+         for (fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+@@ -138,8 +138,8 @@
+             Log("trainer: mission replay: backed up " + slotName.string() + " " + v + " to _before-load\\" + stamp);
+             if (remember) {
+                 std::string have;
+-                { std::ifstream in(keep / "return.txt"); have.assign(std::istreambuf_iterator<char>(in), {}); }
+-                if (have.find(slotName.string()) == std::string::npos) { std::ofstream out(keep / "return.txt", std::ios::app); out << stamp << "|" << slotName.string() << "|" << v << "\n"; }
++                { vyIfstream in(keep / "return.txt"); have.assign(std::istreambuf_iterator<char>(in), {}); }
++                if (have.find(slotName.string()) == std::string::npos) { vyOfstream out(keep / "return.txt", std::ios::app); out << stamp << "|" << slotName.string() << "|" << v << "\n"; }
+             }
+         }
+         fs::create_directories(slot, ec);
+@@ -182,7 +182,7 @@
+         const fs::path keep = fs::path(SrRoot()) / "story-saves" / "_before-load";
+         std::vector<fs::path> src;
+         {
+-            std::ifstream in(keep / "return.txt");
++            vyIfstream in(keep / "return.txt");
+             for (std::string l; std::getline(in, l);) {
+                 const auto a = l.find('|'), b = l.rfind('|');
+                 if (a != std::string::npos && b > a) src.push_back(keep / l.substr(0, a) / l.substr(a + 1, b - a - 1) / l.substr(b + 1));
+--- a/samples/trainer/trainer_saves.inc
++++ b/samples/trainer/trainer_saves.inc
+@@ -281,7 +281,7 @@
+         unsigned char* ped = *reinterpret_cast<unsigned char**>(base + 0x0AB56E38u);
+         if (!ped) return 0;
+         reinterpret_cast<void(__fastcall*)(void*)>(base + 0x00004B40u)(mutex);
+-        VY_TRY {
++        VY_TRY_THEN {
+             for (int s = 0; s < 6; ++s) {
+                 if (do_ && s != place) continue;
+                 alignas(16) unsigned char guid[16] = {};
+@@ -324,7 +324,7 @@
+                     o.askSlot[o.na] = t ? *reinterpret_cast<const unsigned*>(t + 0xC) : 0; o.ask[o.na++] = *reinterpret_cast<const unsigned*>(part + 0x20);
+                 }
+             }
+-        } __finally { reinterpret_cast<void(__fastcall*)(void*)>(base + 0x04D9DAB0u)(mutex); }
++        } VY_THEN { reinterpret_cast<void(__fastcall*)(void*)>(base + 0x04D9DAB0u)(mutex); } VY_THEN_END
+     } VY_EXCEPT (1) { return -1; }
+     return rc;
+ }
+--- a/samples/trainer/trainer_seadepth.inc
++++ b/samples/trainer/trainer_seadepth.inc
+@@ -68,8 +68,8 @@
+         return false;
+     }
+     g_title = b;
+-    MH_STATUS s = MH_CreateHook(b + 0x0528D610u, reinterpret_cast<void*>(&ColourBox), reinterpret_cast<void**>(&g_box));
+-    if (s == MH_OK) s = MH_CreateHook(b + 0x00BDAF60u, reinterpret_cast<void*>(&ColourNear), reinterpret_cast<void**>(&g_nearBox));
++    MH_STATUS s = MH_CreateHook(b + 0x0528D610u, VY_DETOUR(ColourBox), VY_ORIG(g_box));
++    if (s == MH_OK) s = MH_CreateHook(b + 0x00BDAF60u, VY_DETOUR(ColourNear), VY_ORIG(g_nearBox));
+     if (s == MH_OK) s = vyhook::On(b + 0x00BDAF60u);
+     if (s == MH_OK) s = vyhook::On(b + 0x0528D610u);
+     got = s == MH_OK;
+@@ -87,8 +87,8 @@
+     static constexpr unsigned char kHead[2][15] = {{0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x89, 0xCE, 0xE8, 0x61, 0xE7, 0x15, 0x04},
+                                                    {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x89, 0xCE, 0xE8, 0x21, 0xE7, 0x15, 0x04}};
+     const bool same = b && size > 0x00EE5700u && !std::memcmp(b + 0x00EE5630u, kHead[0], 15) && !std::memcmp(b + 0x00EE56E0u, kHead[1], 15);
+-    if (same && MH_CreateHook(b + 0x00EE5630u, reinterpret_cast<void*>(&Near), reinterpret_cast<void**>(&g_near)) == MH_OK &&
+-        MH_CreateHook(b + 0x00EE56E0u, reinterpret_cast<void*>(&Far), reinterpret_cast<void**>(&g_far)) == MH_OK &&
++    if (same && MH_CreateHook(b + 0x00EE5630u, VY_DETOUR(Near), VY_ORIG(g_near)) == MH_OK &&
++        MH_CreateHook(b + 0x00EE56E0u, VY_DETOUR(Far), VY_ORIG(g_far)) == MH_OK &&
+         vyhook::On(b + 0x00EE5630u) == MH_OK && vyhook::On(b + 0x00EE56E0u) == MH_OK) got = 1;
+     shvi::api()->log(got ? "trainer: sea level: water depth on land ready" : same ? "trainer: sea level: water depth hook failed" : "trainer: sea level: water depth OFF, the game's code differs");
+     return got == 1;
+--- a/samples/trainer/trainer_shootany.inc
++++ b/samples/trainer/trainer_shootany.inc
+@@ -81,36 +81,36 @@
+     if ((wasInv || deathLock || first) && owner) Fn<void (__fastcall*)(uintptr_t)>(0x0597FFA0)(hd);
+ }
+ 
+-static unsigned char (*o_cannotFire)(uintptr_t, uintptr_t, unsigned char) = nullptr;
+-static unsigned char D_cannotFire(uintptr_t pl, uintptr_t t, unsigned char tr) {
++static unsigned char (__fastcall* o_cannotFire)(uintptr_t, uintptr_t, unsigned char) = nullptr;
++static unsigned char __fastcall D_cannotFire(uintptr_t pl, uintptr_t t, unsigned char tr) {
+     const unsigned char r = o_cannotFire(pl, t, tr);
+     if (!g_on || !r || !t || Essential(pl, t)) return r;
+     return 0;
+ }
+-static unsigned char (*o_immune)(uintptr_t, uintptr_t) = nullptr;
+-static unsigned char D_immune(uintptr_t e, uintptr_t ev) {
++static unsigned char (__fastcall* o_immune)(uintptr_t, uintptr_t) = nullptr;
++static unsigned char __fastcall D_immune(uintptr_t e, uintptr_t ev) {
+     if (g_on && Target(0, e)) { ClearInvincible(e); return 0; }
+     return o_immune(e, ev);
+ }
+-static void (*o_setInv)(uintptr_t, unsigned char) = nullptr;
+-static void D_setInv(uintptr_t e, unsigned char inv) {
++static void (__fastcall* o_setInv)(uintptr_t, unsigned char) = nullptr;
++static void __fastcall D_setInv(uintptr_t e, unsigned char inv) {
+     if (g_on && inv && IsPed(e) && !Essential(0, e)) return;
+     o_setInv(e, inv);
+ }
+-static void (*o_reserve)(uintptr_t, unsigned, unsigned char) = nullptr;
+-static void D_reserve(uintptr_t e, unsigned id, unsigned char lock) {
++static void (__fastcall* o_reserve)(uintptr_t, unsigned, unsigned char) = nullptr;
++static void __fastcall D_reserve(uintptr_t e, unsigned id, unsigned char lock) {
+     if (g_on && lock && IsPed(e) && !Essential(0, e)) return;
+     o_reserve(e, id, lock);
+ }
+-static unsigned char (*o_canDmg)(uintptr_t) = nullptr;
+-static unsigned char D_canDmg(uintptr_t e) {
++static unsigned char (__fastcall* o_canDmg)(uintptr_t) = nullptr;
++static unsigned char __fastcall D_canDmg(uintptr_t e) {
+     const unsigned char r = o_canDmg(e);
+     if (!g_on || r || !Target(0, e)) return r;
+     ClearInvincible(e);
+     return 1;
+ }
+-static unsigned char (*o_fireAt)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
+-static unsigned char D_fireAt(uintptr_t a, uintptr_t wi, uintptr_t t) {
++static unsigned char (__fastcall* o_fireAt)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
++static unsigned char __fastcall D_fireAt(uintptr_t a, uintptr_t wi, uintptr_t t) {
+     const unsigned char r = o_fireAt(a, wi, t);
+     if (!g_on || !a || !t || !IsPlayerId(Rd<unsigned>(a + kIdOff))) return r;
+     const unsigned char ty = Rd<unsigned char>(t + kTypeOff);
+@@ -119,16 +119,16 @@
+     if (!IsDead(Rd<unsigned>(t + kIdOff))) ClearInvincible(t);
+     return 1;
+ }
+-static unsigned char (*o_ignHit)(uintptr_t, uintptr_t, unsigned, unsigned char*) = nullptr;
+-static unsigned char D_ignHit(uintptr_t t, uintptr_t a, unsigned ht, unsigned char* skip) {
++static unsigned char (__fastcall* o_ignHit)(uintptr_t, uintptr_t, unsigned, unsigned char*) = nullptr;
++static unsigned char __fastcall D_ignHit(uintptr_t t, uintptr_t a, unsigned ht, unsigned char* skip) {
+     const unsigned char r = o_ignHit(t, a, ht, skip);
+     if (!g_on || !t || !a || !IsPlayerId(Rd<unsigned>(a + kIdOff)) || !IsPed(t)) return r;
+     const unsigned char sv = skip ? *skip : 0;
+     if ((r || sv) && !Essential(a, t)) { if (skip) *skip = 0; return 0; }
+     return r;
+ }
+-static void (*o_hdInv)(uintptr_t, unsigned char) = nullptr;
+-static void D_hdInv(uintptr_t hd, unsigned char inv) {
++static void (__fastcall* o_hdInv)(uintptr_t, unsigned char) = nullptr;
++static void __fastcall D_hdInv(uintptr_t hd, unsigned char inv) {
+     if (g_on && inv && hd) {
+         uintptr_t ow = Rd<uintptr_t>(hd + 0xd20);
+         if (IsPed(ow) && !Essential(0, ow)) {
+@@ -139,7 +139,7 @@
+     }
+     o_hdInv(hd, inv);
+ }
+-static void D_compInv(uintptr_t hd, uintptr_t hc, unsigned char inv) {
++static void __fastcall D_compInv(uintptr_t hd, uintptr_t hc, unsigned char inv) {
+     if (g_on && inv && hd && hc) {
+         uintptr_t ow = Rd<uintptr_t>(hd + 0xd20);
+         if (IsPed(ow) && !Essential(0, ow)) {
+@@ -150,8 +150,8 @@
+     }
+     o_compInv(hd, hc, inv);
+ }
+-static unsigned char (*o_lockFriend)(uintptr_t) = nullptr;
+-static unsigned char D_lockFriend(uintptr_t t) {
++static unsigned char (__fastcall* o_lockFriend)(uintptr_t) = nullptr;
++static unsigned char __fastcall D_lockFriend(uintptr_t t) {
+     const unsigned char r = o_lockFriend(t);
+     if (!g_on || r || !Target(PlayerPed(), t)) return r;
+     return 1;
+@@ -162,8 +162,8 @@
+     uintptr_t pi = Fn<uintptr_t (__fastcall*)(unsigned)>(0x04DA6540)(Rd<unsigned>(p + kIdOff));
+     return pi ? Rd<uintptr_t>(pi + 0x10b0) : 0;
+ }
+-static unsigned char (*o_gunGate)(uintptr_t, uintptr_t) = nullptr;
+-static unsigned char D_gunGate(uintptr_t task, uintptr_t ped) {
++static unsigned char (__fastcall* o_gunGate)(uintptr_t, uintptr_t) = nullptr;
++static unsigned char __fastcall D_gunGate(uintptr_t task, uintptr_t ped) {
+     const unsigned char r = o_gunGate(task, ped);
+     if (!g_on || !r || !ped || !IsPlayerId(Rd<unsigned>(ped + kIdOff))) return r;
+     uintptr_t tg = Targeting();
+@@ -172,8 +172,8 @@
+     if (!t) t = Rd<uintptr_t>(tg + 0x4e0);
+     return Target(ped, t) ? 0 : r;
+ }
+-static unsigned char (*o_fireGate)(uintptr_t) = nullptr;
+-static unsigned char D_fireGate(uintptr_t ped) {
++static unsigned char (__fastcall* o_fireGate)(uintptr_t) = nullptr;
++static unsigned char __fastcall D_fireGate(uintptr_t ped) {
+     const unsigned char r = o_fireGate(ped);
+     if (!g_on || r || !ped) return r;
+     const unsigned id = Rd<unsigned>(ped + kIdOff);
+@@ -187,15 +187,15 @@
+     if (Fn<unsigned char (__fastcall*)(const void*, unsigned, unsigned)>(0x04F68BD0)(pos, id, 5) == 0 && Fn<unsigned char (__fastcall*)(uintptr_t)>(0x00D1B500)(ped) == 0) return 1;
+     return r;
+ }
+-static unsigned char (*o_collide)(uintptr_t) = nullptr;
+-static unsigned char D_collide(uintptr_t e) {
++static unsigned char (__fastcall* o_collide)(uintptr_t) = nullptr;
++static unsigned char __fastcall D_collide(uintptr_t e) {
+     const unsigned char r = o_collide(e);
+     if (!g_on || r || !Target(0, e)) return r;
+     ClearProofs(Rd<unsigned>(e + kIdOff));
+     return 1;
+ }
+-static unsigned char (*o_bulDmg)(uintptr_t, uintptr_t, unsigned char) = nullptr;
+-static unsigned char D_bulDmg(uintptr_t bul, uintptr_t hit, unsigned char chk) {
++static unsigned char (__fastcall* o_bulDmg)(uintptr_t, uintptr_t, unsigned char) = nullptr;
++static unsigned char __fastcall D_bulDmg(uintptr_t bul, uintptr_t hit, unsigned char chk) {
+     const unsigned char r = o_bulDmg(bul, hit, chk);
+     if (!g_on || !bul || !hit) return r;
+     auto resolve = Fn<uintptr_t (__fastcall*)(unsigned)>(0x0041E240);
+@@ -215,20 +215,20 @@
+     g_b = vicat::TitleBase(&sz);
+     if (!g_b) return 0;
+     const HookDef defs[] = {
+-        {0x027FE400, 10, {0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x30}, (void*)&D_cannotFire, (void**)&o_cannotFire},
+-        {0x04626D50, 14, {0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x40}, (void*)&D_immune, (void**)&o_immune},
+-        {0x02B83AC0, 6, {0x56,0x53,0x48,0x83,0xec,0x48}, (void*)&D_setInv, (void**)&o_setInv},
+-        {0x04BE0ED0, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x50}, (void*)&D_reserve, (void**)&o_reserve},
+-        {0x0195AC80, 9, {0x56,0x57,0x48,0x83,0xec,0x38,0x48,0x89,0xce}, (void*)&D_canDmg, (void**)&o_canDmg},
+-        {0x00D1C240, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x98,0,0,0}, (void*)&D_fireAt, (void**)&o_fireAt},
+-        {0x01F86400, 16, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x38}, (void*)&D_ignHit, (void**)&o_ignHit},
+-        {0x0151A710, 6, {0x38,0x91,0x89,0,0,0}, (void*)&D_hdInv, (void**)&o_hdInv},
+-        {0x04BBC750, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x20}, (void*)&D_compInv, (void**)&o_compInv},
+-        {0x02813110, 6, {0x56,0x57,0x48,0x83,0xec,0x38}, (void*)&D_lockFriend, (void**)&o_lockFriend},
+-        {0x036F9A80, 9, {0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x38}, (void*)&D_gunGate, (void**)&o_gunGate},
+-        {0x00D1B470, 10, {0x56,0x48,0x83,0xec,0x40,0xc5,0xf8,0x28,0x41,0x70}, (void*)&D_fireGate, (void**)&o_fireGate},
+-        {0x01BA2310, 8, {0x56,0x48,0x83,0xec,0x20,0x40,0xb6,0x01}, (void*)&D_collide, (void**)&o_collide},
+-        {0x05893C80, 12, {0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x28}, (void*)&D_bulDmg, (void**)&o_bulDmg},
++        {0x027FE400, 10, {0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x30}, VY_DETOUR(D_cannotFire), VY_ORIG(o_cannotFire)},
++        {0x04626D50, 14, {0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x40}, VY_DETOUR(D_immune), VY_ORIG(o_immune)},
++        {0x02B83AC0, 6, {0x56,0x53,0x48,0x83,0xec,0x48}, VY_DETOUR(D_setInv), VY_ORIG(o_setInv)},
++        {0x04BE0ED0, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x50}, VY_DETOUR(D_reserve), VY_ORIG(o_reserve)},
++        {0x0195AC80, 9, {0x56,0x57,0x48,0x83,0xec,0x38,0x48,0x89,0xce}, VY_DETOUR(D_canDmg), VY_ORIG(o_canDmg)},
++        {0x00D1C240, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x98,0,0,0}, VY_DETOUR(D_fireAt), VY_ORIG(o_fireAt)},
++        {0x01F86400, 16, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x38}, VY_DETOUR(D_ignHit), VY_ORIG(o_ignHit)},
++        {0x0151A710, 6, {0x38,0x91,0x89,0,0,0}, VY_DETOUR(D_hdInv), VY_ORIG(o_hdInv)},
++        {0x04BBC750, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x20}, VY_DETOUR(D_compInv), VY_ORIG(o_compInv)},
++        {0x02813110, 6, {0x56,0x57,0x48,0x83,0xec,0x38}, VY_DETOUR(D_lockFriend), VY_ORIG(o_lockFriend)},
++        {0x036F9A80, 9, {0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x38}, VY_DETOUR(D_gunGate), VY_ORIG(o_gunGate)},
++        {0x00D1B470, 10, {0x56,0x48,0x83,0xec,0x40,0xc5,0xf8,0x28,0x41,0x70}, VY_DETOUR(D_fireGate), VY_ORIG(o_fireGate)},
++        {0x01BA2310, 8, {0x56,0x48,0x83,0xec,0x20,0x40,0xb6,0x01}, VY_DETOUR(D_collide), VY_ORIG(o_collide)},
++        {0x05893C80, 12, {0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x28}, VY_DETOUR(D_bulDmg), VY_ORIG(o_bulDmg)},
+     };
+     int got = 0;
+     char b[40];
+@@ -262,11 +262,7 @@
+     const unsigned char* put = on ? kNew : kOld;
+     if (std::memcmp(p, put, 7) == 0) return on ? "no-combat check already off" : "no-combat check already back";
+     if (std::memcmp(p, want, 7) != 0) return "no-combat check bytes differ: left alone";
+-    DWORD old = 0;
+-    if (!VirtualProtect(p, 7, PAGE_EXECUTE_READWRITE, &old)) return "could not write the no-combat check";
+-    std::memcpy(p, put, 7);
+-    VirtualProtect(p, 7, old, &old);
+-    FlushInstructionCache(GetCurrentProcess(), p, 7);
++    if (!vyPatchCode(p, put, 7)) return "could not write the no-combat check";
+     return on ? "no-combat check: off (weapons work in calm zones)" : "no-combat check: back to the game's";
+ }
+ 
+@@ -300,17 +296,17 @@
+ };
+ static bool LockBit(unsigned bit) { const unsigned w = bit >> 5; return w < 3 && (kLock[w] & (1u << (bit & 31))); }
+ 
+-static unsigned (*o_reason)(uintptr_t) = nullptr;
++static unsigned (__fastcall* o_reason)(uintptr_t) = nullptr;
+ static unsigned BypassReason(unsigned r) {
+     switch (r) { case 0x04: case 0x09: case 0x0a: case 0x14: case 0x15: case 0x26: case 0x27: case 0x28: case 0x2e: return 0; default: return r; }
+ }
+-static unsigned D_reason(uintptr_t ped) {
++static unsigned __fastcall D_reason(uintptr_t ped) {
+     const unsigned r = o_reason(ped);
+     if (!on || !r || !IsMe(ped)) return r;
+     return BypassReason(r);
+ }
+-static unsigned (*o_inner)(uintptr_t, uintptr_t) = nullptr;
+-static unsigned D_inner(uintptr_t ped, uintptr_t fl) {
++static unsigned (__fastcall* o_inner)(uintptr_t, uintptr_t) = nullptr;
++static unsigned __fastcall D_inner(uintptr_t ped, uintptr_t fl) {
+     unsigned r = o_inner(ped, fl);
+     if (!on || !r || !IsMe(ped)) return r;
+     if (r == 0x0a && fl) {
+@@ -320,19 +316,19 @@
+     }
+     return BypassReason(r);
+ }
+-static unsigned char (*o_volBit)(uintptr_t, unsigned, unsigned) = nullptr;
++static unsigned char (__fastcall* o_volBit)(uintptr_t, unsigned, unsigned) = nullptr;
+ static bool CalmFor(uintptr_t pos, unsigned id) {
+     for (unsigned b : {0x09u, 0x11u, 0x05u}) if (o_volBit(pos, id, b)) return true;
+     return false;
+ }
+-static unsigned char D_volBit(uintptr_t pos, unsigned id, unsigned bit) {
++static unsigned char __fastcall D_volBit(uintptr_t pos, unsigned id, unsigned bit) {
+     const unsigned char r = o_volBit(pos, id, bit);
+     if (!on || !r || !IsPlayerId(id)) return r;
+     if (LockBit(bit) || CalmFor(pos, id)) return 0;
+     return r;
+ }
+-static unsigned char (*o_volMask)(uintptr_t, unsigned, const unsigned*, uintptr_t) = nullptr;
+-static unsigned char D_volMask(uintptr_t pos, unsigned id, const unsigned* m, uintptr_t item) {
++static unsigned char (__fastcall* o_volMask)(uintptr_t, unsigned, const unsigned*, uintptr_t) = nullptr;
++static unsigned char __fastcall D_volMask(uintptr_t pos, unsigned id, const unsigned* m, uintptr_t item) {
+     const unsigned char r = o_volMask(pos, id, m, item);
+     if (!on || !r || !m || !IsPlayerId(id)) return r;
+     if (o_volBit && CalmFor(pos, id)) return 0;
+@@ -341,7 +337,7 @@
+     if (!f[0] && !f[1] && !f[2]) return 0;
+     return o_volMask(pos, id, f, item);
+ }
+-static unsigned char (*o_volSpat)(uintptr_t, unsigned) = nullptr;
++static unsigned char (__fastcall* o_volSpat)(uintptr_t, unsigned) = nullptr;
+ static bool NearMe(uintptr_t pos) {
+     uintptr_t p = PlayerPed();
+     if (!p || !pos) return false;
+@@ -352,7 +348,7 @@
+     const float dx = Rd<float>(pos) - xyz[0], dy = Rd<float>(pos + 4) - xyz[1], dz = Rd<float>(pos + 8) - xyz[2];
+     return dx * dx + dy * dy + dz * dz <= 900.0f;
+ }
+-static unsigned char D_volSpat(uintptr_t pos, unsigned bit) {
++static unsigned char __fastcall D_volSpat(uintptr_t pos, unsigned bit) {
+     const unsigned char r = o_volSpat(pos, bit);
+     if (!on || !r || !NearMe(pos)) return r;
+     if (LockBit(bit)) return 0;
+@@ -375,8 +371,8 @@
+     if (uintptr_t sz = Fn<uintptr_t (__fastcall*)(unsigned)>(0x05069EB0)(id); sz && !Rd<unsigned char>(sz + 0xd7))
+         if (uintptr_t sub = Rd<uintptr_t>(sz + 0xb0); sub && Rd<unsigned char>(sub + 0x7e)) Wr<unsigned char>(sub + 0x7e, 0);
+ }
+-static unsigned char (*o_accum)(uintptr_t, uintptr_t) = nullptr;
+-static unsigned char D_accum(uintptr_t ctx, uintptr_t vol) {
++static unsigned char (__fastcall* o_accum)(uintptr_t, uintptr_t) = nullptr;
++static unsigned char __fastcall D_accum(uintptr_t ctx, uintptr_t vol) {
+     const unsigned char r = o_accum(ctx, vol);
+     if (!on) return r;
+     ClearMine();
+@@ -387,29 +383,29 @@
+     }
+     return r;
+ }
+-static unsigned char (*o_equip)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
+-static unsigned char D_equip(uintptr_t ped, uintptr_t item, uintptr_t prm) {
++static unsigned char (__fastcall* o_equip)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
++static unsigned char __fastcall D_equip(uintptr_t ped, uintptr_t item, uintptr_t prm) {
+     if (on && IsMe(ped))
+         if (uintptr_t fl = Fn<uintptr_t (__fastcall*)(unsigned)>(0x04EF6280)(Rd<unsigned>(ped + kIdOff)))
+             for (unsigned off : {0x58u, 0xe4u}) { const unsigned char v = Rd<unsigned char>(fl + off); if (v & 0x10) Wr<unsigned char>(fl + off, v & ~0x10); }
+     return o_equip(ped, item, prm);
+ }
+-static unsigned (*o_zone)(uintptr_t, uintptr_t) = nullptr;
+-static unsigned D_zone(uintptr_t pl, uintptr_t t) {
++static unsigned (__fastcall* o_zone)(uintptr_t, uintptr_t) = nullptr;
++static unsigned __fastcall D_zone(uintptr_t pl, uintptr_t t) {
+     const unsigned r = o_zone(pl, t);
+     if (!on || !r || !IsMe(pl) || Protected(pl, t)) return r;
+     return 0;
+ }
+-static unsigned char (*o_def)(uintptr_t, unsigned) = nullptr;
+-static unsigned char D_def(uintptr_t ped, unsigned f) { const unsigned char r = o_def(ped, f); return (on && r && IsMe(ped)) ? 0 : r; }
+-static unsigned char (*o_hold[3])(uintptr_t) = {};
+-template <int I> static unsigned char D_hold(uintptr_t self) {
++static unsigned char (__fastcall* o_def)(uintptr_t, unsigned) = nullptr;
++static unsigned char __fastcall D_def(uintptr_t ped, unsigned f) { const unsigned char r = o_def(ped, f); return (on && r && IsMe(ped)) ? 0 : r; }
++static unsigned char (__fastcall* o_hold[3])(uintptr_t) = {};
++template <int I> static unsigned char __fastcall D_hold(uintptr_t self) {
+     const unsigned char r = o_hold[I](self);
+     if (!on || !r || !self) return r;
+     return IsMe(Rd<uintptr_t>(self + 8)) ? 0 : r;
+ }
+-static unsigned (*o_ret)(uintptr_t, uintptr_t, uintptr_t, unsigned char*) = nullptr;
+-static unsigned D_ret(uintptr_t hud, uintptr_t ped, uintptr_t w, unsigned char* out) {
++static unsigned (__fastcall* o_ret)(uintptr_t, uintptr_t, uintptr_t, unsigned char*) = nullptr;
++static unsigned __fastcall D_ret(uintptr_t hud, uintptr_t ped, uintptr_t w, unsigned char* out) {
+     const unsigned s = o_ret(hud, ped, w, out);
+     if (on && out && *out && IsMe(ped)) *out = 0;
+     return s;
+@@ -434,12 +430,12 @@
+     }
+     return std::find(it->second.begin(), it->second.end(), id) != it->second.end();
+ }
+-static void (*o_inDis)(uintptr_t, const unsigned char*, unsigned) = nullptr;
+-static void D_inDis(uintptr_t m, const unsigned char* id, unsigned f) { if (on && CombatInput(m, id)) return; o_inDis(m, id, f); }
+-static void (*o_inRel)(uintptr_t, const unsigned char*, unsigned) = nullptr;
+-static void D_inRel(uintptr_t m, const unsigned char* id, unsigned f) { if (on && CombatInput(m, id)) return; o_inRel(m, id, f); }
+-static void (*o_locks)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
+-static void D_locks(uintptr_t self, uintptr_t a, uintptr_t b) {
++static void (__fastcall* o_inDis)(uintptr_t, const unsigned char*, unsigned) = nullptr;
++static void __fastcall D_inDis(uintptr_t m, const unsigned char* id, unsigned f) { if (on && CombatInput(m, id)) return; o_inDis(m, id, f); }
++static void (__fastcall* o_inRel)(uintptr_t, const unsigned char*, unsigned) = nullptr;
++static void __fastcall D_inRel(uintptr_t m, const unsigned char* id, unsigned f) { if (on && CombatInput(m, id)) return; o_inRel(m, id, f); }
++static void (__fastcall* o_locks)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
++static void __fastcall D_locks(uintptr_t self, uintptr_t a, uintptr_t b) {
+     uintptr_t tg = on ? Targeting() : 0;
+     if (!tg || self != tg) { o_locks(self, a, b); return; }
+     Wr<unsigned char>(self + 0x15f0, 1);
+@@ -448,16 +444,16 @@
+     Wr<unsigned char>(self + 0x15f0, 0), Wr<unsigned char>(self + 0x15f1, 0);
+     if (!keep) Wr<unsigned char>(self + 0x15f2, 0), Wr<unsigned char>(self + 0x15f3, 0);
+ }
+-static unsigned (*o_use)(uintptr_t, unsigned char, unsigned char, uintptr_t) = nullptr;
+-static unsigned D_use(uintptr_t ped, unsigned char a, unsigned char b, uintptr_t sel) {
++static unsigned (__fastcall* o_use)(uintptr_t, unsigned char, unsigned char, uintptr_t) = nullptr;
++static unsigned __fastcall D_use(uintptr_t ped, unsigned char a, unsigned char b, uintptr_t sel) {
+     const unsigned r = o_use(ped, a, b, sel);
+     if (!on || r == 1 || !IsMe(ped)) return r;
+     if (r == 0x19 || r == 0x1f || r == 0x21 || r == 0x23) return 1;
+     if (r == 0x1a && !AimsAtProtected(ped, Targeting())) return 1;
+     return r;
+ }
+-static uintptr_t (*o_safety)(uintptr_t) = nullptr;
+-static uintptr_t D_safety(uintptr_t tg) {
++static uintptr_t (__fastcall* o_safety)(uintptr_t) = nullptr;
++static uintptr_t __fastcall D_safety(uintptr_t tg) {
+     const uintptr_t t = o_safety(tg);
+     if (!on || !t || !tg) return t;
+     const uintptr_t pl = Rd<uintptr_t>(tg + 8);
+@@ -466,14 +462,14 @@
+     if (ty != kPed) return ty == kVeh ? t : 0;
+     return Protected(pl, t) ? t : 0;
+ }
+-static unsigned char (*o_ncz)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
+-static unsigned char D_ncz(uintptr_t a, uintptr_t t, uintptr_t pos) {
++static unsigned char (__fastcall* o_ncz)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
++static unsigned char __fastcall D_ncz(uintptr_t a, uintptr_t t, uintptr_t pos) {
+     const unsigned char r = o_ncz(a, t, pos);
+     if (!on || !r || !IsMe(a) || Protected(a, t)) return r;
+     return 0;
+ }
+-static unsigned char (*o_tblk)(uintptr_t, unsigned) = nullptr;
+-static unsigned char D_tblk(uintptr_t ped, unsigned slot) {
++static unsigned char (__fastcall* o_tblk)(uintptr_t, unsigned) = nullptr;
++static unsigned char __fastcall D_tblk(uintptr_t ped, unsigned slot) {
+     const unsigned char r = o_tblk(ped, slot);
+     if (!on || !r || !IsMe(ped)) return r;
+     uintptr_t tg = Targeting();
+@@ -481,8 +477,8 @@
+     if (tg) Wr<unsigned char>(tg + 0x15f0, 0), Wr<unsigned char>(tg + 0x15f2, 0), Wr<unsigned char>(tg + 0x15f3, 0);
+     return 0;
+ }
+-static unsigned char (*o_cfw)(uintptr_t, unsigned) = nullptr;
+-static unsigned char D_cfw(uintptr_t ctx, unsigned c) {
++static unsigned char (__fastcall* o_cfw)(uintptr_t, unsigned) = nullptr;
++static unsigned char __fastcall D_cfw(uintptr_t ctx, unsigned c) {
+     const unsigned char r = o_cfw(ctx, c);
+     if (!on || !r || !ctx) return r;
+     const uintptr_t sh = Rd<uintptr_t>(ctx);
+@@ -497,27 +493,27 @@
+     if (!g_b) g_b = vicat::TitleBase(&sz);
+     if (!g_b) return 0;
+     const HookDef defs[] = {
+-        {0x00632380, 6, {0x56,0x57,0x48,0x83,0xec,0x28}, (void*)&D_reason, (void**)&o_reason},
+-        {0x0379E800, 8, {0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x38}, (void*)&D_inner, (void**)&o_inner},
+-        {0x04F68BD0, 6, {0x56,0x57,0x48,0x83,0xec,0x58}, (void*)&D_volBit, (void**)&o_volBit},
+-        {0x005778D0, 12, {0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0xb8,0x02,0,0}, (void*)&D_volMask, (void**)&o_volMask},
+-        {0x05289370, 13, {0x48,0x83,0xec,0x38,0xc5,0xf8,0x28,0x01,0x48,0x8d,0x4c,0x24,0x20}, (void*)&D_volSpat, (void**)&o_volSpat},
+-        {0x040F3260, 9, {0x56,0x57,0x48,0x83,0xec,0x28,0x48,0x89,0xce}, (void*)&D_accum, (void**)&o_accum},
+-        {0x01466850, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0xd8,0,0,0}, (void*)&D_equip, (void**)&o_equip},
+-        {0x008EC540, 13, {0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x80,0,0,0}, (void*)&D_zone, (void**)&o_zone},
+-        {0x0089F650, 6, {0x56,0x57,0x48,0x83,0xec,0x28}, (void*)&D_def, (void**)&o_def},
+-        {0x0089F610, 5, {0x53,0x48,0x83,0xec,0x20}, (void*)&D_hold<0>, (void**)&o_hold[0]},
+-        {0x0089EA20, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x20}, (void*)&D_hold<1>, (void**)&o_hold[1]},
+-        {0x040FB720, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x20}, (void*)&D_hold<2>, (void**)&o_hold[2]},
+-        {0x027F23C0, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x58,0x04,0,0}, (void*)&D_ret, (void**)&o_ret},
+-        {0x0198C8A0, 9, {0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x28}, (void*)&D_inDis, (void**)&o_inDis},
+-        {0x00E77590, 9, {0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x28}, (void*)&D_inRel, (void**)&o_inRel},
+-        {0x0103CD40, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x18,0x02,0,0}, (void*)&D_locks, (void**)&o_locks},
+-        {0x017B34A0, 14, {0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x50}, (void*)&D_use, (void**)&o_use},
+-        {0x0103B570, 9, {0x56,0x57,0x48,0x83,0xec,0x28,0x48,0x89,0xce}, (void*)&D_safety, (void**)&o_safety},
+-        {0x00FB9530, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x30}, (void*)&D_ncz, (void**)&o_ncz},
+-        {0x00D1BB00, 14, {0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x20}, (void*)&D_tblk, (void**)&o_tblk},
+-        {0x003497A0, 14, {0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0x60,0x01,0,0}, (void*)&D_cfw, (void**)&o_cfw},
++        {0x00632380, 6, {0x56,0x57,0x48,0x83,0xec,0x28}, VY_DETOUR(D_reason), VY_ORIG(o_reason)},
++        {0x0379E800, 8, {0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x38}, VY_DETOUR(D_inner), VY_ORIG(o_inner)},
++        {0x04F68BD0, 6, {0x56,0x57,0x48,0x83,0xec,0x58}, VY_DETOUR(D_volBit), VY_ORIG(o_volBit)},
++        {0x005778D0, 12, {0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0xb8,0x02,0,0}, VY_DETOUR(D_volMask), VY_ORIG(o_volMask)},
++        {0x05289370, 13, {0x48,0x83,0xec,0x38,0xc5,0xf8,0x28,0x01,0x48,0x8d,0x4c,0x24,0x20}, VY_DETOUR(D_volSpat), VY_ORIG(o_volSpat)},
++        {0x040F3260, 9, {0x56,0x57,0x48,0x83,0xec,0x28,0x48,0x89,0xce}, VY_DETOUR(D_accum), VY_ORIG(o_accum)},
++        {0x01466850, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0xd8,0,0,0}, VY_DETOUR(D_equip), VY_ORIG(o_equip)},
++        {0x008EC540, 13, {0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x80,0,0,0}, VY_DETOUR(D_zone), VY_ORIG(o_zone)},
++        {0x0089F650, 6, {0x56,0x57,0x48,0x83,0xec,0x28}, VY_DETOUR(D_def), VY_ORIG(o_def)},
++        {0x0089F610, 5, {0x53,0x48,0x83,0xec,0x20}, VY_DETOUR(D_hold<0>), VY_ORIG(o_hold[0])},
++        {0x0089EA20, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x20}, VY_DETOUR(D_hold<1>), VY_ORIG(o_hold[1])},
++        {0x040FB720, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x20}, VY_DETOUR(D_hold<2>), VY_ORIG(o_hold[2])},
++        {0x027F23C0, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x58,0x04,0,0}, VY_DETOUR(D_ret), VY_ORIG(o_ret)},
++        {0x0198C8A0, 9, {0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x28}, VY_DETOUR(D_inDis), VY_ORIG(o_inDis)},
++        {0x00E77590, 9, {0x41,0x56,0x56,0x57,0x53,0x48,0x83,0xec,0x28}, VY_DETOUR(D_inRel), VY_ORIG(o_inRel)},
++        {0x0103CD40, 19, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x18,0x02,0,0}, VY_DETOUR(D_locks), VY_ORIG(o_locks)},
++        {0x017B34A0, 14, {0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x50}, VY_DETOUR(D_use), VY_ORIG(o_use)},
++        {0x0103B570, 9, {0x56,0x57,0x48,0x83,0xec,0x28,0x48,0x89,0xce}, VY_DETOUR(D_safety), VY_ORIG(o_safety)},
++        {0x00FB9530, 7, {0x56,0x57,0x53,0x48,0x83,0xec,0x30}, VY_DETOUR(D_ncz), VY_ORIG(o_ncz)},
++        {0x00D1BB00, 14, {0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x20}, VY_DETOUR(D_tblk), VY_ORIG(o_tblk)},
++        {0x003497A0, 14, {0x41,0x57,0x41,0x56,0x56,0x57,0x53,0x48,0x81,0xec,0x60,0x01,0,0}, VY_DETOUR(D_cfw), VY_ORIG(o_cfw)},
+     };
+     MH_Initialize();
+     int got = 0;
+--- a/samples/trainer/trainer_shots.inc
++++ b/samples/trainer/trainer_shots.inc
+@@ -10,6 +10,9 @@
+ static bool g_wasOpen = false, g_stop = false;
+ static std::string g_dir;
+ 
++#ifdef VYNE_PENGVIN
++static bool Shoot(const std::string&, const std::string&, Box) { return false; }
++#else
+ static HWND GameWindow() {
+     struct Find { DWORD pid; HWND best; long long area; } f{GetCurrentProcessId(), nullptr, 0};
+     EnumWindows([](HWND h, LPARAM p) -> BOOL {
+@@ -92,6 +95,7 @@
+     if (SUCCEEDED(co)) CoUninitialize();
+     return ok;
+ }
++#endif
+ 
+ static bool Busy() { return g_step >= 0; }
+ static void Solid(shvi::ui::DrawList& l, shvi::ui::Color panel) {
+--- a/samples/trainer/trainer_tv.cpp
++++ b/samples/trainer/trainer_tv.cpp
+@@ -1,112 +1,8 @@
+-#include <windows.h>
+-#include <cstdio>
++// The TV needs Windows Media Foundation: not part of the PengVIn port.
+ #include "trainer_tv.h"
+-#if defined(_WIN32) || defined(VYNE_PENGVIN)
+-#include <mfapi.h>
+-#include <mfmediaengine.h>
+-#include <wincodec.h>
+-#pragma comment(lib, "mfplat.lib")
+-#pragma comment(lib, "mfuuid.lib")
+-#pragma comment(lib, "ole32.lib")
+-#pragma comment(lib, "oleaut32.lib")
+ namespace tvplay {
+-class Notify final : public IMFMediaEngineNotify {
+-public:
+-    explicit Notify(std::shared_ptr<Shared> s) : s_(std::move(s)) {}
+-    STDMETHODIMP QueryInterface(REFIID r, void** p) override {
+-        if (r == __uuidof(IUnknown) || r == __uuidof(IMFMediaEngineNotify)) { *p = static_cast<IMFMediaEngineNotify*>(this); AddRef(); return S_OK; }
+-        *p = nullptr;
+-        return E_NOINTERFACE;
+-    }
+-    STDMETHODIMP_(ULONG) AddRef() override { return ++ref_; }
+-    STDMETHODIMP_(ULONG) Release() override { const ULONG r = --ref_; if (!r) delete this; return r; }
+-    STDMETHODIMP EventNotify(DWORD e, DWORD_PTR p1, DWORD p2) override {
+-        if (e == MF_MEDIA_ENGINE_EVENT_ERROR) {
+-            char b[96];
+-            std::snprintf(b, sizeof(b), "the stream could not be played (media error %u, 0x%08X)", static_cast<unsigned>(p1), static_cast<unsigned>(p2));
+-            { std::lock_guard<std::mutex> g(s_->m); s_->err = b; }
+-            s_->state = -1;
+-        } else if (e == MF_MEDIA_ENGINE_EVENT_PLAYING) s_->state = 2;
+-        else if (e == MF_MEDIA_ENGINE_EVENT_ENDED) s_->state = 3;
+-        return S_OK;
+-    }
+-private:
+-    std::atomic<ULONG> ref_{1};
+-    std::shared_ptr<Shared> s_;
+-};
+ void Run(std::shared_ptr<Shared> s) {
+-    const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+-    MFStartup(MF_VERSION);
+-    IMFMediaEngineClassFactory* f = nullptr;
+-    IMFAttributes* a = nullptr;
+-    IMFMediaEngine* e = nullptr;
+-    IWICImagingFactory* wic = nullptr;
+-    IWICBitmap* bmp = nullptr;
+-    auto* n = new Notify(s);
+-    constexpr int W = 854, H = 480;
+-    HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f));
+-    if (SUCCEEDED(hr)) hr = MFCreateAttributes(&a, 2);
+-    if (SUCCEEDED(hr)) hr = a->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, n);
+-    if (SUCCEEDED(hr)) hr = a->SetUINT32(MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, 87);
+-    if (SUCCEEDED(hr)) hr = f->CreateInstance(0, a, &e);
+-    if (SUCCEEDED(hr)) hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+-    if (SUCCEEDED(hr)) hr = wic->CreateBitmap(W, H, GUID_WICPixelFormat32bppBGRA, WICBitmapCacheOnDemand, &bmp);
+-    if (SUCCEEDED(hr)) {
+-        std::wstring u(s->url.begin(), s->url.end());
+-        BSTR b = SysAllocString(u.c_str());
+-        hr = e->SetSource(b);
+-        SysFreeString(b);
+-    }
+-    if (SUCCEEDED(hr)) hr = e->Play();
+-    if (FAILED(hr)) {
+-        char b[96];
+-        std::snprintf(b, sizeof(b), "the player could not start (0x%08X)", static_cast<unsigned>(hr));
+-        { std::lock_guard<std::mutex> g(s->m); s->err = b; }
+-        s->state = -1;
+-    } else if (s->state == 0) s->state = 1;
+-    std::vector<std::uint8_t> tmp;
+-    float vol = -1.0f;
+-    while (!s->stop && s->state >= 0) {
+-        if (vol != s->volume) { vol = s->volume; e->SetVolume(vol); }
+-        LONGLONG pts = 0;
+-        if (e->OnVideoStreamTick(&pts) == S_OK) {
+-            MFVideoNormalizedRect from{0.0f, 0.0f, 1.0f, 1.0f};
+-            RECT to{0, 0, W, H};
+-            MFARGB black{0, 0, 0, 255};
+-            if (SUCCEEDED(e->TransferVideoFrame(bmp, &from, &to, &black))) {
+-                IWICBitmapLock* lk = nullptr;
+-                WICRect r{0, 0, W, H};
+-                if (SUCCEEDED(bmp->Lock(&r, WICBitmapLockRead, &lk))) {
+-                    UINT size = 0, stride = 0;
+-                    BYTE* p = nullptr;
+-                    lk->GetStride(&stride);
+-                    lk->GetDataPointer(&size, &p);
+-                    if (p && stride >= W * 4u) {
+-                        tmp.resize(std::size_t(W) * H * 4);
+-                        for (int y = 0; y < H; ++y) {
+-                            const BYTE* row = p + std::size_t(y) * stride;
+-                            std::uint8_t* o = tmp.data() + std::size_t(y) * W * 4;
+-                            for (int x = 0; x < W; ++x) o[x * 4] = row[x * 4 + 2], o[x * 4 + 1] = row[x * 4 + 1], o[x * 4 + 2] = row[x * 4], o[x * 4 + 3] = 255;
+-                        }
+-                        std::lock_guard<std::mutex> g(s->m);
+-                        s->px.swap(tmp);
+-                        s->w = W, s->h = H;
+-                        ++s->ver;
+-                    }
+-                    lk->Release();
+-                }
+-            }
+-        }
+-        Sleep(8);
+-    }
+-    if (e) { e->Shutdown(); e->Release(); }
+-    if (bmp) bmp->Release();
+-    if (wic) wic->Release();
+-    if (a) a->Release();
+-    if (f) f->Release();
+-    n->Release();
+-    MFShutdown();
+-    if (com) CoUninitialize();
++    { std::lock_guard<std::mutex> g(s->m); s->err = "the TV needs Windows: not part of the PengVIn port"; }
++    s->state = -1;
+ }
+ }
+-#endif
+--- a/samples/trainer/trainer_wardtabs.inc
++++ b/samples/trainer/trainer_wardtabs.inc
+@@ -120,7 +120,7 @@
+ static std::atomic<bool> g_gsMine{false};
+ static std::vector<TextEntry> g_ownText;
+ constexpr std::uint32_t kOwnLabel = 0x5EAC0000u;
+-static TextEntry* D_text(std::uint64_t* sel, std::uint32_t label, bool isHash, void* unused) {
++static TextEntry* __fastcall D_text(std::uint64_t* sel, std::uint32_t label, bool isHash, void* unused) {
+     if (const auto* hd = g_gsHeads.load(std::memory_order_acquire)) {
+         if (const auto it = hd->find(label); it != hd->end()) {
+             if (g_gsMine.exchange(it->second != 0) != (it->second != 0)) {
+@@ -156,7 +156,7 @@
+     const bool plain = std::memcmp(at, kText, sizeof(kText)) == 0, hooked = at[0] == 0xE9 || (at[0] == 0xFF && at[1] == 0x25);
+     if ((!plain && !hooked) || vt[1] != reinterpret_cast<std::uintptr_t>(g_base) + 0x03756770u) { LogLine("trainer: wardrobe extra tabs: OFF (text code differs)"); return false; }
+     for (std::size_t i = 0; i < ExtraTabs().size(); ++i) g_tabText[i] = {vt, ExtraTabs()[i].title};
+-    if (MH_CreateHook(at, reinterpret_cast<void*>(&D_text), reinterpret_cast<void**>(&o_text)) != MH_OK || vyhook::On(at) != MH_OK) {
++    if (MH_CreateHook(at, VY_DETOUR(D_text), VY_ORIG(o_text)) != MH_OK || vyhook::On(at) != MH_OK) {
+         LogLine("trainer: wardrobe extra tabs: OFF (text hook could not be placed)");
+         return false;
+     }
+@@ -366,7 +366,7 @@
+     }
+ }
+ 
+-static std::uint64_t D_subcats(std::uint32_t catalog, std::uint64_t path, std::uint32_t flags) {
++static std::uint64_t __fastcall D_subcats(std::uint32_t catalog, std::uint64_t path, std::uint32_t flags) {
+     static std::uint64_t last = 0;
+     const std::uint64_t now = GetTickCount64();
+     if (now - last > 1500) {
+@@ -388,7 +388,7 @@
+     if (std::memcmp(base + 0x05EBBD30u, kRoot, sizeof(kRoot)) != 0) { LogLine("trainer: wardrobe fill: OFF (catalogue code differs)"); return; }
+     MH_Initialize();
+     const bool s = std::memcmp(base + 0x03E9B500u, kSub, sizeof(kSub)) == 0 &&
+-                   MH_CreateHook(base + 0x03E9B500u, reinterpret_cast<void*>(&D_subcats), reinterpret_cast<void**>(&o_subcats)) == MH_OK && vyhook::On(base + 0x03E9B500u) == MH_OK;
++                   MH_CreateHook(base + 0x03E9B500u, VY_DETOUR(D_subcats), VY_ORIG(o_subcats)) == MH_OK && vyhook::On(base + 0x03E9B500u) == MH_OK;
+     LogLine(s ? "trainer: wardrobe fill: on (hidden garments go into the game's own categories when a wardrobe opens)" : "trainer: wardrobe fill: OFF (hook could not be placed)");
+ }
+ 
+--- a/samples/trainer/trainer_wardui.inc
++++ b/samples/trainer/trainer_wardui.inc
+@@ -87,9 +87,9 @@
+         unsigned char* p = g_base + rva;
+         return std::memcmp(p, head, n) == 0 && MH_CreateHook(p, fn, orig) == MH_OK && vyhook::On(p) == MH_OK;
+     };
+-    if (put(0x01A87A70u, kUi, sizeof(kUi), reinterpret_cast<void*>(&D_ui), reinterpret_cast<void**>(&o_ui))) got |= 1;
+-    if (put(0x035E4200u, kSw1, sizeof(kSw1), reinterpret_cast<void*>(&D_sw1), reinterpret_cast<void**>(&o_sw1))) got |= 2;
+-    if (put(0x035E4320u, kSw2, sizeof(kSw2), reinterpret_cast<void*>(&D_sw2), reinterpret_cast<void**>(&o_sw2))) got |= 4;
++    if (put(0x01A87A70u, kUi, sizeof(kUi), VY_DETOUR(D_ui), VY_ORIG(o_ui))) got |= 1;
++    if (put(0x035E4200u, kSw1, sizeof(kSw1), VY_DETOUR(D_sw1), VY_ORIG(o_sw1))) got |= 2;
++    if (put(0x035E4320u, kSw2, sizeof(kSw2), VY_DETOUR(D_sw2), VY_ORIG(o_sw2))) got |= 4;
+     return got;
+ }
+ static void MechNames(const std::vector<std::pair<unsigned, std::string>>& names, unsigned donor) {
+--- a/samples/trainer/trainer_wardworn.inc
++++ b/samples/trainer/trainer_wardworn.inc
+@@ -255,12 +255,12 @@
+ static void Install(unsigned char* b) {
+     static constexpr unsigned char kHead[16] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x68};
+     unsigned char* p = b + 0x03E4A090u;
+-    const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, reinterpret_cast<void*>(&AddHook), reinterpret_cast<void**>(&addOrig)) == MH_OK && vyhook::On(p) == MH_OK;
++    const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, VY_DETOUR(AddHook), VY_ORIG(addOrig)) == MH_OK && vyhook::On(p) == MH_OK;
+     if (ok) base = b, wardhook::nailTick = &Tick;
+     shvi::api()->log(ok ? "trainer: nails for Jason: ok" : "trainer: nails for Jason: FAILED (other game build)");
+ }
+ }
+-static void InsertHook(void* ctx) {
++static void __fastcall InsertHook(void* ctx) {
+     NoteTile(ctx);
+     g_insOrig(ctx);
+ }
+@@ -268,9 +268,9 @@
+     NoteTile(ctx);
+     orig(ctx);
+ }
+-static void FitHook(void* ctx) { FitWith(ctx, g_fitOrig); }
+-static void Fit2Hook(void* ctx) { FitWith(ctx, g_fit2Orig); }
+-static void GuidOfHook(void* ctx) {
++static void __fastcall FitHook(void* ctx) { FitWith(ctx, g_fitOrig); }
++static void __fastcall Fit2Hook(void* ctx) { FitWith(ctx, g_fit2Orig); }
++static void __fastcall GuidOfHook(void* ctx) {
+     unsigned long long c[2] = {}, a[5] = {};
+     const bool live = wardhook::unlockOn.load(std::memory_order_relaxed) >= 0 && vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(a, c[0], 40);
+     g_guidOfOrig(ctx);
+@@ -317,7 +317,7 @@
+     vicat::SnapWrite(a[4], g, 16), vicat::SnapWrite(c[1], &yes, 8);
+     g_wornYes.fetch_add(1, std::memory_order_relaxed);
+ }
+-static void InvItemHook(void* ctx) {
++static void __fastcall InvItemHook(void* ctx) {
+     unsigned long long c[2] = {}, a[3] = {}, g[2] = {};
+     if (wardhook::unlockOn.load(std::memory_order_relaxed) >= 0 && vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) && vicat::SnapRead(a, c[0], 24) &&
+         vicat::SnapRead(g, a[1], 16) && g[1] == kWornHi && (g[0] >> 32) == 0x56594E45ull) {
+@@ -335,7 +335,7 @@
+ static std::atomic<int> g_txPassed{0};
+ static std::atomic<unsigned> g_bought[32], g_boughtAt{0};
+ static bool ShopBought(unsigned id) { for (const auto& b : g_bought) if (b.load() == id) return true; return false; }
+-static bool TxUnlockHook(std::uint32_t id, const std::uint8_t* flag, void* tx) {
++static bool __fastcall TxUnlockHook(std::uint32_t id, const std::uint8_t* flag, void* tx) {
+     const bool ok = g_txUnlockOrig(id, flag, tx);
+     if (wardhook::shopScreen.load(std::memory_order_relaxed)) g_bought[g_boughtAt.fetch_add(1) % std::size(g_bought)].store(id);
+     if (ok || !wardhook::shopScreen.load(std::memory_order_relaxed)) return ok;
+@@ -345,7 +345,7 @@
+ static void TxUnlockInstall(unsigned char* base) {
+     static constexpr unsigned char kHead[15] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00, 0x4C, 0x8B, 0x35};
+     unsigned char* p = base + 0x02EC3CA0u;
+-    const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, reinterpret_cast<void*>(&TxUnlockHook), reinterpret_cast<void**>(&g_txUnlockOrig)) == MH_OK &&
++    const bool ok = std::memcmp(p, kHead, sizeof(kHead)) == 0 && MH_CreateHook(p, VY_DETOUR(TxUnlockHook), VY_ORIG(g_txUnlockOrig)) == MH_OK &&
+                     vyhook::On(p) == MH_OK;
+     shvi::api()->log(ok ? "trainer: shop purchase lock test hook: ok" : "trainer: shop purchase lock test hook: FAILED (bytes differ)");
+ }
+@@ -366,16 +366,16 @@
+     const auto same = [&](unsigned rva, const unsigned char* head, std::size_t n) { return base[rva] == 0xE9 || std::memcmp(base + rva, head, n) == 0; };
+     const bool okPed = same(0x04504480u, kPed, 10), okKit = same(0x03E86040u, kKit, 10);
+     const bool ok = okPed && okKit &&
+-                    put(0x03997F50u, kOn, 16, reinterpret_cast<void*>(&KitOnHook), reinterpret_cast<void**>(&g_kitOnOrig)) &&
+-                    put(0x03E8A4B0u, kNat, 9, reinterpret_cast<void*>(&InvItemHook), reinterpret_cast<void**>(&g_invItemOrig)) &&
+-                    put(0x03E8A200u, kNat, 9, reinterpret_cast<void*>(&GuidOfHook), reinterpret_cast<void**>(&g_guidOfOrig));
++                    put(0x03997F50u, kOn, 16, VY_DETOUR(KitOnHook), VY_ORIG(g_kitOnOrig)) &&
++                    put(0x03E8A4B0u, kNat, 9, VY_DETOUR(InvItemHook), VY_ORIG(g_invItemOrig)) &&
++                    put(0x03E8A200u, kNat, 9, VY_DETOUR(GuidOfHook), VY_ORIG(g_guidOfOrig));
+     char wb[140];
+     std::snprintf(wb, sizeof(wb), "trainer: wardrobe wearing hooks: %s (ped %d kit %d kiton %d invitem %d guid %d)", ok ? "ok" : "FAILED", okPed, okKit, g_kitOnOrig != nullptr, g_invItemOrig != nullptr, g_guidOfOrig != nullptr);
+     shvi::api()->log(wb);
+     static constexpr unsigned char kF1[9] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x38, 0x83, 0x79, 0x10}, kF2[9] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x48, 0x83, 0x79, 0x10};
+-    const bool m1 = ok && put(0x03E82810u, kNat, 9, reinterpret_cast<void*>(&InsertHook), reinterpret_cast<void**>(&g_insOrig)),
+-               m2 = ok && put(0x03E84630u, kF1, 9, reinterpret_cast<void*>(&FitHook), reinterpret_cast<void**>(&g_fitOrig)),
+-               m3 = ok && put(0x03E845B0u, kF2, 9, reinterpret_cast<void*>(&Fit2Hook), reinterpret_cast<void**>(&g_fit2Orig));
++    const bool m1 = ok && put(0x03E82810u, kNat, 9, VY_DETOUR(InsertHook), VY_ORIG(g_insOrig)),
++               m2 = ok && put(0x03E84630u, kF1, 9, VY_DETOUR(FitHook), VY_ORIG(g_fitOrig)),
++               m3 = ok && put(0x03E845B0u, kF2, 9, VY_DETOUR(Fit2Hook), VY_ORIG(g_fit2Orig));
+     wardhook::makeupPart = &IsMakeupPart, wardhook::makeupPicked = &MakeupPicked;
+     wardhook::shopEquipped = &ShopEquippedAs, wardhook::shopBought = &ShopBought;
+     std::snprintf(wb, sizeof(wb), "trainer: Jason makeup hooks: insert %d fit %d fit2 %d", m1, m2, m3);
+--- a/samples/trainer/trainer_web.cpp
++++ b/samples/trainer/trainer_web.cpp
+@@ -1,171 +1,8 @@
+-#include <windows.h>
+-#include <objbase.h>
+-#include <shlwapi.h>
+-#include <wincodec.h>
+-#include <wrl.h>
+-#include <cstdio>
+-#include <cstring>
+-#include <string>
+-#include "WebView2.h"
++// The in-game browser needs the Windows WebView2 runtime: not part of the PengVIn port.
+ #include "trainer_web.h"
+-#pragma comment(lib, "ole32.lib")
+-#pragma comment(lib, "shlwapi.lib")
+-#pragma comment(lib, "user32.lib")
+-
+-using Microsoft::WRL::Callback;
+-using Microsoft::WRL::ComPtr;
+-
+ namespace webplay {
+-namespace {
+-std::wstring Wide(const std::string& s) {
+-    if (s.empty()) return {};
+-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+-    std::wstring w(static_cast<std::size_t>(n), L'\0');
+-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+-    return w;
+-}
+-std::string Narrow(const wchar_t* w) {
+-    if (!w) return {};
+-    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+-    std::string s(static_cast<std::size_t>(n > 0 ? n - 1 : 0), '\0');
+-    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+-    return s;
+-}
+-void Fail(Shared& s, const char* what, HRESULT hr) {
+-    char b[160];
+-    std::snprintf(b, sizeof(b), "%s (0x%08X)", what, static_cast<unsigned>(hr));
+-    { std::lock_guard<std::mutex> g(s.m); s.err = b; }
+-    s.state = -1;
+-}
+-void Decode(Shared& s, IWICImagingFactory* wic, IStream* png) {
+-    LARGE_INTEGER zero{};
+-    png->Seek(zero, STREAM_SEEK_SET, nullptr);
+-    ComPtr<IWICBitmapDecoder> dec;
+-    ComPtr<IWICBitmapFrameDecode> frame;
+-    ComPtr<IWICFormatConverter> conv;
+-    if (FAILED(wic->CreateDecoderFromStream(png, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) || FAILED(dec->GetFrame(0, &frame))) return;
+-    if (FAILED(wic->CreateFormatConverter(&conv)) ||
+-        FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)))
+-        return;
+-    UINT w = 0, h = 0;
+-    conv->GetSize(&w, &h);
+-    std::vector<std::uint8_t> px(std::size_t(kW) * kH * 4, 255);
+-    const UINT cw = w < UINT(kW) ? w : UINT(kW), ch = h < UINT(kH) ? h : UINT(kH);
+-    WICRect r{0, 0, INT(cw), INT(ch)};
+-    std::vector<std::uint8_t> tmp(std::size_t(cw) * ch * 4);
+-    if (FAILED(conv->CopyPixels(&r, cw * 4, static_cast<UINT>(tmp.size()), tmp.data()))) return;
+-    for (UINT y = 0; y < ch; ++y) std::memcpy(px.data() + std::size_t(y) * kW * 4, tmp.data() + std::size_t(y) * cw * 4, std::size_t(cw) * 4);
+-    std::lock_guard<std::mutex> g(s.m);
+-    s.px.swap(px);
+-    ++s.ver;
++void Run(std::shared_ptr<Shared> s) {
++    { std::lock_guard<std::mutex> g(s->m); s->err = "the browser needs Windows: not part of the PengVIn port"; }
++    s->state = -1;
+ }
+ }
+-
+-void Run(std::shared_ptr<Shared> sp) {
+-    Shared& s = *sp;
+-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) { Fail(s, "COM did not start", E_FAIL); return; }
+-    WNDCLASSW wc{};
+-    wc.lpfnWndProc = DefWindowProcW;
+-    wc.hInstance = GetModuleHandleW(nullptr);
+-    wc.lpszClassName = L"ShviPhoneBrowser";
+-    RegisterClassW(&wc);
+-    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"phone browser", WS_POPUP, -30000, -30000, kW, kH, nullptr, nullptr,
+-                                wc.hInstance, nullptr);
+-    if (!hwnd) { Fail(s, "no window for the browser", HRESULT_FROM_WIN32(GetLastError())); CoUninitialize(); return; }
+-    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+-    ComPtr<IWICImagingFactory> wic;
+-    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+-    ComPtr<ICoreWebView2Controller> controller;
+-    ComPtr<ICoreWebView2> view;
+-    std::string first;
+-    { std::lock_guard<std::mutex> g(s.m); first = s.url; }
+-    const std::wstring dataDir = Wide(s.dataDir);
+-    HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
+-        nullptr, dataDir.empty() ? nullptr : dataDir.c_str(), nullptr,
+-        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([&](HRESULT r, ICoreWebView2Environment* env) -> HRESULT {
+-            if (FAILED(r) || !env) { Fail(s, "WebView2 did not start (is the Edge WebView2 runtime installed?)", r); return S_OK; }
+-            env->CreateCoreWebView2Controller(hwnd, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+-                [&](HRESULT r2, ICoreWebView2Controller* c) -> HRESULT {
+-                    if (FAILED(r2) || !c) { Fail(s, "the browser view was refused", r2); return S_OK; }
+-                    controller = c;
+-                    controller->get_CoreWebView2(&view);
+-                    RECT b{0, 0, kW, kH};
+-                    controller->put_Bounds(b);
+-                    controller->put_IsVisible(TRUE);
+-                    if (view) {
+-                        ComPtr<ICoreWebView2Settings> st;
+-                        if (SUCCEEDED(view->get_Settings(&st)) && st) { st->put_AreDevToolsEnabled(FALSE); st->put_AreDefaultContextMenusEnabled(FALSE); }
+-                        EventRegistrationToken tok{};
+-                        view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+-                            [&](ICoreWebView2* w, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
+-                                BOOL ok = FALSE;
+-                                a->get_IsSuccess(&ok);
+-                                LPWSTR u = nullptr, t = nullptr;
+-                                w->get_Source(&u);
+-                                w->get_DocumentTitle(&t);
+-                                std::lock_guard<std::mutex> g(s.m);
+-                                s.url = Narrow(u), s.title = Narrow(t);
+-                                if (!ok) {
+-                                    COREWEBVIEW2_WEB_ERROR_STATUS e{};
+-                                    a->get_WebErrorStatus(&e);
+-                                    char m[96];
+-                                    std::snprintf(m, sizeof(m), "This site can't be reached (error %d)", static_cast<int>(e));
+-                                    s.err = m;
+-                                } else s.err.clear();
+-                                CoTaskMemFree(u), CoTaskMemFree(t);
+-                                return S_OK;
+-                            }).Get(), &tok);
+-                        view->Navigate(Wide(first.empty() ? "https://duckduckgo.com/" : first).c_str());
+-                    }
+-                    s.state = 1;
+-                    return S_OK;
+-                }).Get());
+-            return S_OK;
+-        }).Get());
+-    if (FAILED(hr)) Fail(s, "WebView2 did not start (is the Edge WebView2 runtime installed?)", hr);
+-    bool capturing = false;
+-    ULONGLONG nextShot = 0;
+-    while (!s.stop && s.state >= 0) {
+-        MSG msg;
+-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+-        if (view) {
+-            std::deque<Cmd> cmds;
+-            { std::lock_guard<std::mutex> g(s.m); cmds.swap(s.cmds); }
+-            for (const Cmd& c : cmds) {
+-                if (c.kind == Cmd::Navigate) view->Navigate(Wide(c.text).c_str());
+-                else if (c.kind == Cmd::Script) view->ExecuteScript(Wide(c.text).c_str(), nullptr);
+-                else if (c.kind == Cmd::Back) view->GoBack();
+-                else if (c.kind == Cmd::Forward) view->GoForward();
+-                else view->Reload();
+-            }
+-            const ULONGLONG now = GetTickCount64();
+-            if (!capturing && now >= nextShot && wic) {
+-                ComPtr<IStream> png;
+-                if (SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &png))) {
+-                    capturing = true;
+-                    IStream* raw = png.Get();
+-                    raw->AddRef();
+-                    if (FAILED(view->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, raw,
+-                                                    Callback<ICoreWebView2CapturePreviewCompletedHandler>([&, raw](HRESULT r) -> HRESULT {
+-                                                        if (SUCCEEDED(r)) Decode(s, wic.Get(), raw);
+-                                                        raw->Release();
+-                                                        capturing = false;
+-                                                        nextShot = GetTickCount64() + 120;
+-                                                        return S_OK;
+-                                                    }).Get()))) {
+-                        raw->Release();
+-                        capturing = false;
+-                        nextShot = now + 500;
+-                    }
+-                }
+-            }
+-        }
+-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 15, QS_ALLINPUT);
+-    }
+-    if (controller) controller->Close();
+-    view.Reset();
+-    controller.Reset();
+-    DestroyWindow(hwnd);
+-    CoUninitialize();
+-}
+-}
+--- a/sdk/include/shvi/platform.h
++++ b/sdk/include/shvi/platform.h
+@@ -24,10 +24,15 @@
+ 
+ #define SHVI_PS5_DATA_DIR "/data/shvi/"
+ 
++#if defined(VYNE_PENGVIN)
++size_t vyne_mod_path(char* buf, size_t n);
++#endif
+ SHVI_INLINE size_t shvi_mod_path(char* buf, size_t n) {
+     if (!buf || !n) return 0;
+     buf[0] = 0;
+-#if defined(_WIN32)
++#if defined(VYNE_PENGVIN)
++    return vyne_mod_path(buf, n);
++#elif defined(_WIN32)
+     {
+         HMODULE m = NULL;
+         DWORD len;
+--- a/src/core/crossmap.cpp
++++ b/src/core/crossmap.cpp
+@@ -1,4 +1,5 @@
+ #include "crossmap.h"
++#include <windows.h>
+ 
+ #include <charconv>
+ #include <fstream>
+@@ -47,7 +48,7 @@
+ }
+ 
+ bool Crossmap::LoadFile(const std::wstring& path, std::string* error) {
+-    std::ifstream f(path, std::ios::binary);
++    vyIfstream f(path, std::ios::binary);
+     if (!f) {
+         if (error) *error = "cannot open crossmap file";
+         return false;
+--- a/src/core/denylist.cpp
++++ b/src/core/denylist.cpp
+@@ -1,4 +1,5 @@
+ #include "denylist.h"
++#include <windows.h>
+ 
+ #include <cerrno>
+ #include <cstdlib>
+@@ -35,7 +36,7 @@
+ }
+ 
+ bool Denylist::LoadFile(const std::wstring& path, std::size_t* badLines) {
+-    std::ifstream f(path, std::ios::binary);
++    vyIfstream f(path, std::ios::binary);
+     if (!f) return false;
+     std::string text((std::istreambuf_iterator<char>(f)), {});
+     Parse(text, badLines);
+--- a/src/core/engine_call.h
++++ b/src/core/engine_call.h
+@@ -62,15 +62,18 @@
+     }
+ }
+ 
++// `Thunk` calls VYNE's own functions; `TitleThunk` the title's, which are Win64.
+ template <class Sig>
+ struct Thunk;
++template <class Sig>
++struct TitleThunk;
+ 
+ template <class R, class... A>
+ struct Thunk<R(A...)> {
+     static_assert(sizeof...(A) <= Invoker::kMaxArgs);
+ 
+     static void Call(void* fn, rage::NativeCallContext* c) {
+-        Run(reinterpret_cast<R (__fastcall*)(A...)>(fn), c, std::index_sequence_for<A...>{});
++        Run(reinterpret_cast<R (*)(A...)>(fn), c, std::index_sequence_for<A...>{});
+     }
+ 
+ private:
+@@ -84,6 +87,29 @@
+         }
+     }
+ };
++
++template <class R, class... A>
++struct TitleThunk<R(A...)> {
++    static_assert(sizeof...(A) <= Invoker::kMaxArgs);
++    static void Call(void* fn, rage::NativeCallContext* c) {
++        Run(reinterpret_cast<R (__fastcall*)(A...)>(fn), c, std::index_sequence_for<A...>{});
++    }
++
++private:
++    template <std::size_t... I>
++    static void Run(R (__fastcall* f)(A...), rage::NativeCallContext* c, std::index_sequence<I...>) {
++        const auto* s = static_cast<const std::uint64_t*>(c->args);
++        if constexpr (std::is_void_v<R>) {
++            f(FromSlot<A>(I < c->argCount ? s[I] : 0)...);
++        } else {
++            ToRet<R>(c->ret, f(FromSlot<A>(I < c->argCount ? s[I] : 0)...));
++        }
++    }
++};
++
++// A native by its id, through PengVIn: it checks the script thread, recovers a native that
++// faults, and calls the title's own handler (port/vyne.cpp).
++void HostNativeThunk(void* id, rage::NativeCallContext* c);
+ 
+ inline void ViNativeThunk(void* fn, rage::NativeCallContext* c) {
+     rage::ViNativeContext v{static_cast<std::uint64_t*>(c->args), static_cast<std::uint64_t*>(c->ret),
+@@ -101,7 +127,11 @@
+     }
+     template <class Sig>
+     void BindAddress(std::uint64_t hash, std::uintptr_t address) {
+-        if (address) Bind<Sig>(hash, reinterpret_cast<Sig*>(address));
++        if (address) map_[hash] = NativeTarget(&detail::TitleThunk<Sig>::Call, reinterpret_cast<void*>(address));
++    }
++
++    void BindHostNative(std::uint64_t hash, std::uint64_t id) {
++        if (id) map_[hash] = NativeTarget(&detail::HostNativeThunk, reinterpret_cast<void*>(id));
+     }
+ 
+     void BindViNative(std::uint64_t hash, rage::ViNativeHandler fn) {
+--- a/src/core/game_profile.h
++++ b/src/core/game_profile.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "vyne.h"
+ #include "game_ready.h"
+ #include "invoker.h"
+ #include "native_context.h"
+@@ -24,7 +25,7 @@
+ 
+ class GameProfile {
+ public:
+-    using TickFn = void (__fastcall*)();
++    using TickFn = void (*)();
+     virtual ~GameProfile() = default;
+ 
+     virtual const char* Name() const = 0;
+--- a/src/core/invoker.h
++++ b/src/core/invoker.h
+@@ -12,7 +12,7 @@
+ 
+ namespace shvi {
+ 
+-using EngineThunk = void (__fastcall*)(void* fn, rage::NativeCallContext* ctx);
++using EngineThunk = void (*)(void* fn, rage::NativeCallContext* ctx);
+ 
+ struct NativeTarget {
+     rage::NativeHandler handler = nullptr;
+--- a/src/core/native_context.h
++++ b/src/core/native_context.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include <cstddef>
+ #include <cstdint>
++#include <windows.h>
+ 
+ namespace shvi::rage {
+ 
+@@ -32,7 +33,7 @@
+ static_assert(offsetof(NativeCallContext, inVectors) == 0x40);
+ static_assert(sizeof(NativeCallContext) == 0xE0);
+ 
+-using NativeHandler = void (__fastcall*)(NativeCallContext*);
++using NativeHandler = void (*)(NativeCallContext*);
+ 
+ struct ViNativeContext {
+     std::uint64_t* args;
+@@ -45,7 +46,7 @@
+ static_assert(offsetof(ViNativeContext, retCount) == 0x14);
+ static_assert(sizeof(ViNativeContext) == 0x18);
+ using ViNativeHandler = void (__fastcall*)(ViNativeContext*);
+-using VectorFixupFn = void (__fastcall*)(NativeCallContext*);
++using VectorFixupFn = void (*)(NativeCallContext*);
+ 
+ inline void GenericVectorFixup(NativeCallContext* c) {
+     std::uint32_t n = c->dataCount > 4 ? 4 : c->dataCount;
+--- a/src/core/native_table.cpp
++++ b/src/core/native_table.cpp
+@@ -52,7 +52,7 @@
+ }
+ 
+ bool LoadNativeTableFile(const std::wstring& path, NativeTable* out, std::string* error) {
+-    std::ifstream f(path, std::ios::binary);
++    vyIfstream f(path, std::ios::binary);
+     if (!f) {
+         if (error) *error = "cannot open";
+         return false;
+@@ -84,17 +84,8 @@
+             r.log += line;
+             continue;
+         }
+-        std::uintptr_t fn = imageBase + n.rva;
+-        auto id = readId(fn);
+-        if (!id || *id != n.id) {
+-            ++r.idMismatch;
+-            std::snprintf(line, sizeof line, "  %s: handler id at rva 0x%X is %s0x%016llX, table says 0x%016llX\n",
+-                          n.name.c_str(), n.rva, id ? "" : "missing ", id ? static_cast<unsigned long long>(*id) : 0ull,
+-                          static_cast<unsigned long long>(n.id));
+-            r.log += line;
+-            continue;
+-        }
+-        out.BindViNative(EngineHash(n.name), reinterpret_cast<rage::ViNativeHandler>(fn));
++        // PengVIn finds the handler by the id itself; it may have a hook on the handler's bytes.
++        out.BindHostNative(EngineHash(n.name), n.id);
+         ++r.bound;
+     }
+     std::snprintf(line, sizeof line, "native table: %zu bound, %zu denied, %zu id mismatches, %zu outside the image\n",
+--- a/src/core/pattern.cpp
++++ b/src/core/pattern.cpp
+@@ -1,6 +1,8 @@
+ #include "pattern.h"
+ 
+ #include <cstring>
++
++#include "vyne.h"
+ 
+ namespace shvi::scan {
+ 
+@@ -42,7 +44,8 @@
+ 
+     for (const Region& r : regions) {
+         if (r.size < p.size()) continue;
+-        auto base = reinterpret_cast<const std::uint8_t*>(r.begin);
++        // The title's own bytes, whatever hooks PengVIn or other mods have on them.
++        auto base = static_cast<const std::uint8_t*>(vyne_own_code(r.begin, r.size));
+         const std::uint8_t* last = base + (r.size - p.size());
+         const std::uint8_t* cur = base;
+         while (cur <= last) {
+@@ -55,7 +58,7 @@
+                 if (p.mask[k] && start[k] != p.bytes[k]) { ok = false; break; }
+             }
+             if (ok) {
+-                hits.push_back(reinterpret_cast<std::uintptr_t>(start));
++                hits.push_back(r.begin + static_cast<std::uintptr_t>(start - base));
+                 if (hits.size() >= maxHits) return hits;
+             }
+             cur = start + 1;
+@@ -75,7 +78,7 @@
+         case OpKind::Rip: {
+             if (!image_.Contains(cur, 4)) return std::nullopt;
+             std::int32_t rel;
+-            std::memcpy(&rel, reinterpret_cast<const void*>(cur), 4);
++            std::memcpy(&rel, vyne_own_code(cur, 4), 4);
+             cur = cur + 4 + op.value + rel;
+             break;
+         }
+@@ -86,7 +89,7 @@
+         case OpKind::ReadI32: {
+             if (!image_.Contains(cur, 4)) return std::nullopt;
+             std::int32_t v;
+-            std::memcpy(&v, reinterpret_cast<const void*>(cur), 4);
++            std::memcpy(&v, vyne_own_code(cur, 4), 4);
+             *isValue = true;
+             return static_cast<std::uintptr_t>(static_cast<std::intptr_t>(v));
+         }
+--- a/src/core/pe.cpp
++++ b/src/core/pe.cpp
+@@ -73,6 +73,7 @@
+     return out;
+ }
+ 
++#if !defined(VYNE_PENGVIN)
+ std::string FileVersion::ToString() const {
+     char buf[64];
+     snprintf(buf, sizeof(buf), "%u.%u.%u.%u", major, minor, build, revision);
+@@ -313,3 +314,7 @@
+ }
+ 
+ }
++
++#else
++}
++#endif
+--- a/src/games/gta6/gta6_profile.cpp
++++ b/src/games/gta6/gta6_profile.cpp
+@@ -26,6 +26,8 @@
+ #include <string>
+ 
+ namespace shvi {
++bool TickBegin(void* thread, bool extra);
++void TickEnd();
+ namespace {
+ 
+ bool IEquals(std::wstring_view a, std::wstring_view b) {
+@@ -255,7 +257,7 @@
+ 
+ struct LinkHook {
+     void* target = nullptr;
+-    void (*original)(void*) = nullptr;
++    void (__fastcall* original)(void*) = nullptr;
+     std::atomic<int> logged{0};
+ };
+ LinkHook g_link;
+@@ -470,7 +472,7 @@
+ std::mutex g_programsMu;
+ std::unordered_map<std::uint32_t, std::uintptr_t> g_programs;
+ 
+-void ProgramLinkDetour(void* program) {
++void __fastcall ProgramLinkDetour(void* program) {
+     g_link.original(program);
+     CensusProgram(program);
+     {
+@@ -495,10 +497,8 @@
+     if (!fn || g_link.target) return false;
+     MH_STATUS st = MH_Initialize();
+     if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) return false;
+-    void* original = nullptr;
+     auto target = reinterpret_cast<void*>(fn);
+-    if (MH_CreateHook(target, reinterpret_cast<void*>(&ProgramLinkDetour), &original) != MH_OK) return false;
+-    g_link.original = reinterpret_cast<void (__fastcall*)(void*)>(original);
++    if (MH_CreateHook(target, VY_DETOUR(ProgramLinkDetour), VY_ORIG(g_link.original)) != MH_OK) return false;
+     g_link.target = target;
+     return MH_EnableHook(target) == MH_OK;
+ }
+@@ -549,7 +549,6 @@
+     return false;
+ }
+ 
+-void TickAfterScriptCall();
+ std::atomic<std::uint64_t> g_wantOwnerUntil{0};
+ bool SehOwnerNow(std::uintptr_t base) {
+     VY_TRY {
+@@ -560,16 +559,30 @@
+         return false;
+     }
+ }
+-void TickAfterScriptCall();
+-thread_local void* t_tickThread = nullptr;
++// The script thread PengVIn runs this tick on; null outside one.
++void* t_tickThread = nullptr;
+ 
+ struct ScriptFnRef {
+     std::uint32_t offset;
+     std::uint32_t pad;
+     std::uintptr_t program;
+ };
++// PengVIn ticks before the script's own call, not after it as ScriptHook VI does: the thread
++// must be as it was when the title goes on. A call that faulted would also leave its count.
++struct ThreadState {
++    std::uint8_t* state;
++    std::uint32_t* calls;
++    std::uint8_t wasState;
++    std::uint32_t wasCalls;
++    explicit ThreadState(void* thread)
++        : state(static_cast<std::uint8_t*>(thread) + 0x10),
++          calls(reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(thread) + 0x60)),
++          wasState(*state), wasCalls(*calls) {}
++    ~ThreadState() { *state = wasState, *calls = wasCalls; }
++};
+ bool SehScriptCall(ScriptCallFn call, void* thread, ScriptFnRef* ref, std::uint32_t argc, const std::uint64_t* args,
+                    std::uint64_t* ret, std::uint32_t retc) {
++    ThreadState keep(thread);
+     VY_TRY {
+         *(reinterpret_cast<std::uint8_t*>(thread) + 0x10) = 1;
+         call(thread, ref, argc, args, ret, retc);
+@@ -640,7 +653,7 @@
+                 *slot = (v & 0x00FFFFFFFFFFFFFFull) | (2ull << 56);
+                 if (mode >= 2) {
+                     auto strong = *reinterpret_cast<std::uintptr_t*>(heap + 5552);
+-                    if (strong) _InterlockedOr(reinterpret_cast<volatile long*>(strong + 4 * (i >> 5)), 1l << (i & 31));
++                    if (strong) _InterlockedOr(reinterpret_cast<volatile int*>(strong + 4 * (i >> 5)), int(1u << (i & 31)));
+                 }
+             }
+             return static_cast<int>(i);
+@@ -760,8 +773,9 @@
+ bool SehScriptCallInHeap(ScriptCallFn call, void* thread, ScriptFnRef* ref, std::uint32_t argc,
+                          const std::uint64_t* args, std::uint64_t* ret, std::uint32_t retc, std::uintptr_t base,
+                          int index) {
++    ThreadState keep(thread);
+     alignas(16) std::uint32_t saved[16] = {};
+-    bool entered = false;
++    volatile bool entered = false;
+     bool ok = true;
+     VY_TRY {
+         if (index >= 0 && index < 3 && base) {
+@@ -784,51 +798,12 @@
+     return ok;
+ }
+ 
+-std::int64_t ScriptCallDetour(void* thread, void* fn, std::uint32_t argc, const void* args, void* ret,
+-                              std::uint32_t retc) {
+-    auto t = reinterpret_cast<std::uintptr_t>(thread);
+-    g_call.calls.fetch_add(1, std::memory_order_relaxed);
+-    if (g_call.logged.load(std::memory_order_relaxed) < kMaxThreadLines && FirstSighting(t)) {
+-        g_call.logged.fetch_add(1);
+-        ThreadInfo i{};
+-        if (!ReadThread(t, &i)) {
+-            SHVI_LOG("gta6: script thread %p (unreadable)", thread);
+-        } else {
+-            SHVI_LOG("gta6: script thread %p state %u depth %u frames %zu owner %p statics %p root %p current %p%s",
+-                     thread, i.state, i.depth, i.frames, reinterpret_cast<void*>(i.owner),
+-                     reinterpret_cast<void*>(i.statics), reinterpret_cast<void*>(i.root),
+-                     reinterpret_cast<void*>(i.current), i.valid ? "" : " LAYOUT-MISMATCH");
+-        }
+-    }
+-    if (g_heaps.imageBase) {
+-        static std::atomic<std::uint32_t> seen{0};
+-        std::uint32_t idx = 5;
+-        SehReadHeapIndex(EngineTlsBlock(), &idx);
+-        if (idx > 5) idx = 5;
+-        std::uint32_t bit = 1u << idx, old = seen.fetch_or(bit);
+-        if (!(old & bit)) SHVI_LOG("gta6: a game script_call arrived under script heap index %u (thread %p)", idx, thread);
+-    }
+-    thread_local int depth = 0;
+-    ++depth;
+-    std::int64_t r = g_call.original(thread, fn, argc, args, ret, retc);
+-    if (--depth == 0) {
+-        t_tickThread = thread;
+-        TickAfterScriptCall();
+-        t_tickThread = nullptr;
+-    }
+-    return r;
+-}
+-
+-bool InstallCallHook(std::uintptr_t fn) {
++// PengVIn owns the tick on script_call: it is only called here, not hooked.
++bool FindScriptCall(std::uintptr_t fn) {
+     if (!fn || g_call.target) return false;
+-    MH_STATUS st = MH_Initialize();
+-    if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) return false;
+-    void* original = nullptr;
+-    auto target = reinterpret_cast<void*>(fn);
+-    if (MH_CreateHook(target, reinterpret_cast<void*>(&ScriptCallDetour), &original) != MH_OK) return false;
+-    g_call.original = reinterpret_cast<ScriptCallFn>(original);
+-    g_call.target = target;
+-    return MH_EnableHook(target) == MH_OK;
++    g_call.target = reinterpret_cast<void*>(fn);
++    g_call.original = reinterpret_cast<ScriptCallFn>(fn);
++    return true;
+ }
+ 
+ struct ViHook {
+@@ -854,8 +829,13 @@
+     return arr ? arr[0] : 0;
+ }
+ 
+-rage::ViNativeHandler g_disableControlAction = nullptr;
+-void UiDisableMenuControls() { gta6::DisableControls(g_disableControlAction); }
++std::uint64_t g_disableControlAction = 0;  // the native's id
++void __fastcall DisableControlAction(rage::ViNativeContext* v) {
++    rage::NativeCallContext c{};
++    c.ret = v->ret, c.args = v->args, c.argCount = v->argCount;
++    detail::HostNativeThunk(reinterpret_cast<void*>(g_disableControlAction), &c);
++}
++void UiDisableMenuControls() { gta6::DisableControls(&DisableControlAction); }
+ 
+ std::uint64_t NowUs() {
+     static LARGE_INTEGER freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }();
+@@ -893,39 +873,35 @@
+     s->last = now;
+     return now - s->first >= 1000000 && g_heaps.imageBase && SehOwnerNow(g_heaps.imageBase) ? id : 0;
+ }
+-extern "C" __declspec(dllexport) void __cdecl shvi_want_steady_tick(unsigned ms) {
++}  // namespace
++extern "C" void shvi_want_steady_tick(unsigned ms) {
+     g_wantSteadyUntil.store(NowUs() + std::uint64_t(ms) * 1000, std::memory_order_relaxed);
+ }
+-extern "C" __declspec(dllexport) unsigned __cdecl shvi_steady_script() { return g_steadyId; }
+-
+-void TickAfterScriptCall() {
+-    if (!g_vi.tick) return;
+-    static std::atomic<std::uint64_t> ticks{0};
+-    static std::atomic_flag busy = ATOMIC_FLAG_INIT;
+-    if (busy.test_and_set(std::memory_order_acquire)) return;
+-    struct Release { ~Release() { busy.clear(std::memory_order_release); } } release;
++extern "C" unsigned shvi_steady_script() { return g_steadyId; }
++
++// One tick on `thread`. The frame's own tick always runs; an extra one, on another script thread
++// of the same frame, only while VYNE waits for a script that may own entities.
++bool TickBegin(void* thread, bool extra) {
++    t_tickThread = thread;
++    const std::uint64_t now = NowUs();
+     bool ownerTick = false;
+-    if (NowUs() < g_wantOwnerUntil.load(std::memory_order_relaxed) && g_heaps.imageBase && SehOwnerNow(g_heaps.imageBase)) {
++    if (now < g_wantOwnerUntil.load(std::memory_order_relaxed) && g_heaps.imageBase && SehOwnerNow(g_heaps.imageBase))
+         ownerTick = true;
+-        static std::atomic<int> said{0};
+-        if (said.fetch_add(1) < 8) SHVI_LOG("gta6: creation waiting: extra tick in a context that may own entities (thread %lu)", GetCurrentThreadId());
+-    }
+-    const std::uint64_t nowUs = NowUs();
+-    g_steadyId = nowUs < g_wantSteadyUntil.load(std::memory_order_relaxed) ? SteadyNow(nowUs) : 0;
+-    if (g_steadyId && nowUs - g_steadyTick >= 15000) g_steadyTick = nowUs, ownerTick = true;
+-    if (!ownerTick && !g_vi.gate.Allow(GetCurrentThreadId(), NowUs())) return;
+-    std::uint64_t n = ticks.fetch_add(1, std::memory_order_relaxed);
+-    if (n == 0) SHVI_LOG("gta6: first tick (after script_call, thread %lu)", GetCurrentThreadId());
+-    static std::uint64_t lastCalls = 0;
+-    if (n % 600 == 599) {
+-        std::uint64_t c = g_call.calls.load(std::memory_order_relaxed);
+-        SHVI_LOG("gta6: script_call %.1f per tick over the last 600 ticks; tick thread %lu, moved %llu time(s)",
+-                 double(c - lastCalls) / 600.0, g_vi.gate.Thread(), static_cast<unsigned long long>(g_vi.gate.Repins()));
+-        lastCalls = c;
+-    }
+-    gta6::ScopedScriptThread ctx(g_vi.threadMode, g_vi.threadEngine);
+-    g_vi.tick();
+-}
++    g_steadyId = now < g_wantSteadyUntil.load(std::memory_order_relaxed) ? SteadyNow(now) : 0;
++    if (g_steadyId && now - g_steadyTick >= 15000) g_steadyTick = now, ownerTick = true;
++    if (!extra || ownerTick) return true;
++    TickEnd();
++    return false;
++}
++void TickEnd() {
++    t_tickThread = nullptr;
++    g_steadyId = 0;
++}
++bool WantsExtraTicks() {
++    const std::uint64_t now = NowUs();
++    return now < g_wantOwnerUntil.load(std::memory_order_relaxed) || now < g_wantSteadyUntil.load(std::memory_order_relaxed);
++}
++namespace {
+ 
+ bool ReadModeFields(std::uintptr_t global, std::uint32_t* cur, std::uint32_t* req) {
+     VY_TRY {
+@@ -1067,6 +1043,23 @@
+             std::uintptr_t p = *reinterpret_cast<const std::uintptr_t*>(inst + sc::instance::kProgram);
+             if (!p || sc::ProgramView(p).NameHash() != prog) return;
+             found = sc::StaticAddress(thr, module ? module : prog, field);
++        });
++        return found;
++    } VY_EXCEPT (EXCEPTION_EXECUTE_HANDLER) {
++        return 0;
++    }
++}
++
++// A program linked before VYNE's hook was there, by one of its running scripts.
++std::uintptr_t SehFindProgram(std::uintptr_t instances, std::uint32_t name) {
++    if (!instances) return 0;
++    VY_TRY {
++        namespace sc = gta6::script;
++        std::uintptr_t found = 0;
++        sc::ForEachInstance(instances, [&](std::uintptr_t inst, std::uintptr_t) {
++            if (found) return;
++            const auto p = *reinterpret_cast<const std::uintptr_t*>(inst + sc::instance::kProgram);
++            if (p && sc::ProgramView(p).NameHash() == name) found = p;
+         });
+         return found;
+     } VY_EXCEPT (EXCEPTION_EXECUTE_HANDLER) {
+@@ -1142,7 +1135,7 @@
+ 
+     bool InstallTick(TickFn tick) override {
+         if (!g_call.target || !modeGlobal_) {
+-            SHVI_LOG("gta6: tick needs the script_call detour and the game-mode signal; plugins stay off");
++            SHVI_LOG("gta6: tick needs the script_call address and the game-mode signal; plugins stay off");
+             return false;
+         }
+         g_vi.tick = tick;
+@@ -1152,7 +1145,6 @@
+     }
+     void RemoveTick() override {
+         if (g_link.target) MH_DisableHook(g_link.target);
+-        if (g_call.target) MH_DisableHook(g_call.target);
+         g_vi.tick = nullptr;
+     }
+     int WorldGetAll(std::uint32_t kind, std::uint64_t* refs, int max) override {
+@@ -1247,6 +1239,7 @@
+             std::lock_guard lock(g_programsMu);
+             if (auto it = g_programs.find(program); it != g_programs.end()) prog = it->second;
+         }
++        if (!prog) prog = SehFindProgram(instances_, program);
+         if (!prog) return SHVI_E_NOT_READY;
+         ProgramInfo pi{};
+         if (!ReadProgram(prog, &pi) || !pi.valid || pi.name != program) return SHVI_E_NOT_READY;
+@@ -1414,8 +1407,8 @@
+         NativeBindReport rep = BindNativeTable(t, build_, exe.image.begin, exe.image.size, readId, engine_);
+         SHVI_LOG("gta6: %s", rep.log.c_str());
+         NativeTarget dca = engine_.Find(EngineHash("DISABLE_CONTROL_ACTION"));
+-        if (dca.thunk == &detail::ViNativeThunk && dca.fn) {
+-            g_disableControlAction = reinterpret_cast<rage::ViNativeHandler>(dca.fn);
++        if (dca.thunk == &detail::HostNativeThunk && dca.fn) {
++            g_disableControlAction = reinterpret_cast<std::uint64_t>(dca.fn);
+             engine_.Bind<void()>(EngineHash("UI_DISABLE_MENU_CONTROLS"), &UiDisableMenuControls);
+         }
+         logUi();
+@@ -1473,8 +1466,8 @@
+                                                                        : g_heaps.mode == -1 ? "auto" : "fixed index");
+         }
+         bool inventory = InstallLinkHook(link);
+-        bool threadCheck = InstallCallHook(r.Get(target::kScriptCall));
+-        SHVI_LOG("gta6: thread layout check on script_call %s", threadCheck ? "on" : "off");
++        bool threadCheck = FindScriptCall(r.Get(target::kScriptCall));
++        SHVI_LOG("gta6: script_call %s", threadCheck ? "found" : "not found");
+         SHVI_LOG("gta6: script runtime: link %p (inventory %s), builtin types %p, native base global %p, "
+                  "operand keys %s",
+                  reinterpret_cast<void*>(link), inventory ? "on" : "off",
+--- a/src/games/gta6/vi_thread_context.h
++++ b/src/games/gta6/vi_thread_context.h
+@@ -32,7 +32,7 @@
+ inline ThreadPick PickTlsInstance(std::uintptr_t tlsBlock, std::size_t slots = script::instance::kSlotKinds) {
+     ThreadPick p;
+     if (!tlsBlock) return p;
+-#if defined(_MSC_VER)
++#if defined(_MSC_VER) || defined(VYNE_PENGVIN)
+     VY_TRY {
+ #endif
+     for (std::size_t i = 0; i < slots; ++i) {
+@@ -49,7 +49,7 @@
+         p.thread = thr;
+         return p;
+     }
+-#if defined(_MSC_VER)
++#if defined(_MSC_VER) || defined(VYNE_PENGVIN)
+     } VY_EXCEPT (1) {
+         p = ThreadPick{};
+     }
