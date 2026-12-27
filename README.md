@@ -2,6 +2,8 @@
 
 VYNE is an all in one mod menu that lets you manage your whole game A fully unlocked wardrobe, become any character, grant urself any weapon vehicle customization anywhere, a full barber/tattoo/body/wardrobe avatar editor, hidden interiors and map add-ons, and a clean, themeable interface with a quick-command menu.
 
+**[Every feature is listed in the docs on GTAHub](docs/README.md)**, one page for each category, with all the quick commands. The [default keybinds](#keybinds) are further down.
+
 Some features with descriptions:
 
 - **Fully Unlocked Wardrobe** — Every clothing item and accessory in the game, including ones you usually can't find in the menu and worn instantly with nothing bought or unlocked in your save.
@@ -12,8 +14,8 @@ Some features with descriptions:
 - **Complete Avatar Editor** — Barber, tattoo studio, body sculptor and even your own wardrobe
 - **Clean VYNE Interface** — Multiple different appearances to choose from and an easy accessible Quick Menu that you can execute commands quickly
 - **Hidden Interiors & Map Add-Ons** — Load hidden places within the menu its self.
-
-**[Docs: every feature and quick command](docs/README.md)**
+- **Quick Bar** — Easily access features with the quick bar menu
+- **Hotkeys and Favourites** — Easily customize your experience and how you want to use the menu. Favourite anything and add Hotkeys
 
 ## Tested on
 
@@ -38,7 +40,20 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 
 **Remove it:** run `UNINSTALL-VYNE.cmd`.
 
+### Linux
+
+VYNE also runs on Linux with [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) 0.3.2 or newer. You need Rust and a C++ compiler.
+
+1. In the PengVIn launcher open **Mods**, then **Browse**, and press **Sources**.
+2. Paste `https://git.gtahub.st/Anh/VYNE/src/branch/main/pengvin/vyne` and press **Add**, then **Done**.
+3. Choose **VYNE**, press **Install** and wait a few minutes while it builds.
+4. Switch **VYNE** on in the **Installed** tab, load story mode and press **F4**.
+
+The [Linux guide](pengvin/vyne/INSTALL.md) has the commands for each distribution, fixes for common problems and what is not in the Linux version. The Linux port is made by Joshuu.
+
 ## Keybinds
+
+These are the default keybinds.
 
 | What | Keyboard | Controller |
 |---|---|---|
@@ -62,6 +77,9 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 All of these keys and the controller buttons for opening the menu can be changed in **Settings > Hotkeys**, and **Reset Keys** puts them back. You can also give almost any row in the menu, like a car, a gun or a teleport place, its own key, up to 3 keys held together, or 2 or more controller buttons held together.
 
 ## Updates
+
+**Linux**
+- VYNE now runs on Linux with PengVIn. See [Linux](#linux) in the install guide.
 
 **1.0.2**
 
