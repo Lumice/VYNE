@@ -42,7 +42,18 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 
 ### Linux
 
-VYNE also runs on Linux with [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) 0.3.2 or newer. You need Rust and a C++ compiler.
+VYNE also runs on Linux with [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) 0.3.2 or newer.
+
+**With the installer:** open a terminal and run
+
+```sh
+curl -fLO https://git.gtahub.st/Anh/VYNE/raw/branch/main/LINUX-ONLY.sh
+bash LINUX-ONLY.sh
+```
+
+It finds your PengVIn mods folder (or you paste another), builds VYNE, which takes a few minutes, and switches it on. If Rust or a C++ compiler is missing, it asks before it installs them. Run it again to update, or `bash LINUX-ONLY.sh --uninstall` to remove VYNE. Your settings and other mods stay.
+
+**In the launcher instead:** you need Rust and a C++ compiler.
 
 1. In the PengVIn launcher open **Mods**, then **Browse**, and press **Sources**.
 2. Paste `https://git.gtahub.st/Anh/VYNE/src/branch/main/pengvin/vyne` and press **Add**, then **Done**.
@@ -80,6 +91,8 @@ All of these keys and the controller buttons for opening the menu can be changed
 
 **Linux**
 - VYNE now runs on Linux with PengVIn. See [Linux](#linux) in the install guide.
+- New installer for Linux: `LINUX-ONLY.sh`.
+- The wardrobe, gun shop and mechanic should now open when another mod, such as Wasted Extender or Villain Wear, changes the same parts of the game. Before, the mechanic said "NOT READY".
 
 **1.0.2**
 

@@ -43,7 +43,10 @@ def rewrite(text):
         if line.startswith("#ifdef _WIN32"):
             line = "#if defined(_WIN32) || defined(VYNE_PENGVIN)" + line[len("#ifdef _WIN32"):]
         for old, new in (("__try", "VY_TRY"), ("__except", "VY_EXCEPT"),
-                         ("std::fopen(", "vyFopen("), ("(*)(", "(__fastcall*)(")):
+                         ("std::fopen(", "vyFopen("), ("(*)(", "(__fastcall*)("),
+                         ("std::memcmp(", "vyMemcmp("),
+                         ("at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10", "vyIsNative(at, j)"),
+                         ("p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10", "vyIsNative(p, k)")):
             line = line.replace(old, new)
         out.append(line)
     return "".join(out)

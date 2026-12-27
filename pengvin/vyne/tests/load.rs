@@ -48,6 +48,17 @@ const VK_F4: u8 = 0x73;
 const MODE: usize = 0xAAE_3B70;
 /// `script_call`, where PengVIn puts its own 14-byte jump.
 const SCRIPT_CALL: usize = 0x3DE_1F10;
+/// Functions of the title that PengVIn's own mods hook too, and how much of each they replace:
+/// Wasted Extender's timer, and some of Villain Wear's item natives.
+const OTHER_MODS: [(usize, usize); 7] = [
+    (0x3E8_57D0, 12),
+    (0x3E8_9D00, 13),
+    (0x3E8_A640, 13),
+    (0x3E9_09E0, 13),
+    (0x4A8_3450, 13),
+    (0x4A8_4790, 13),
+    (0x3E8_DFD0, 13),
+];
 /// Gives an entity its reference. The stand-in player has none of what the title's own needs.
 const MAKE_REF: usize = 0x2A_6520;
 const PLAYER_PED: usize = 0xAB5_6E38;
@@ -678,6 +689,12 @@ fn map_title(path: &str) {
                     assert!(OWN.set(own).is_ok());
                     let jump = [0xFF, 0x25, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
                     std::ptr::copy_nonoverlapping(jump.as_ptr(), (image + SCRIPT_CALL) as *mut u8, 14);
+                    // Another mod's hooks, there before VYNE: a jump over the first instructions.
+                    for (rva, len) in OTHER_MODS {
+                        let mut jump = vec![0xE9, 0, 0, 0, 0];
+                        jump.resize(len, 0x90);
+                        std::ptr::copy_nonoverlapping(jump.as_ptr(), (image + rva) as *mut u8, len);
+                    }
                     // mov qword ptr [rdx], 1; mov rax, rdx; ret
                     let make_ref = [0x48, 0xC7, 0x02, 1, 0, 0, 0, 0x48, 0x89, 0xD0, 0xC3];
                     assert!((rva..rva + len).contains(&MAKE_REF));
@@ -852,6 +869,17 @@ fn the_port_loads_and_its_menu_opens() {
     }
     assert!(opened(), "VYNE never started");
     step(60);
+    // Every screen VYNE opens needs these; another mod's hook on the same function must not stop them.
+    for line in [
+        "trainer: wardrobe timer hook: ok",
+        "trainer: wardrobe list hooks: ok",
+        "trainer: gun shop sale hooks: ok",
+        "trainer: wardrobe hooks: open + prompt hooked",
+        "trainer: mechanic sizes: 18 of 18 hooks on",
+        "trainer: wardrobe item trace: 124 of 134 lookups watched",
+    ] {
+        assert!(LOG.lock().unwrap().iter().any(|l| l.contains(line)), "not in the log: {line}");
+    }
     let before = LOG.lock().unwrap().len();
     println!("--- idle: {:?}", drawn());
     key(VK_F4, true);

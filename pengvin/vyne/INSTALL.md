@@ -2,7 +2,16 @@
 
 VYNE as a native mod for [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) on Linux. It is built from the same source as the Windows version, the rest of this repository, and needs neither VISE nor ScriptHook VI. Every feature and quick command is in [the docs](../../docs).
 
-## Install
+## Install with the script
+
+```sh
+curl -fLO https://git.gtahub.st/Anh/VYNE/raw/branch/main/LINUX-ONLY.sh
+bash LINUX-ONLY.sh
+```
+
+It does all the steps below: it finds the mods folder, builds VYNE and switches it on. Run it again to update, or with `--uninstall` to remove VYNE and keep its settings.
+
+## Install in the launcher
 
 You need [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) 0.3.2 or newer, and two tools that build the mod on your computer.
 

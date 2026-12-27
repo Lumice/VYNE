@@ -41,6 +41,10 @@ fn rewrite(text: &str) -> String {
                 .replace("__except", "VY_EXCEPT")
                 .replace("std::fopen(", "vyFopen(")
                 .replace("(*)(", "(__fastcall*)(")
+                // What a function of the title starts with, whatever another mod put there.
+                .replace("std::memcmp(", "vyMemcmp(")
+                .replace("at[j] == 0x83 && at[j + 1] == 0x79 && at[j + 2] == 0x10", "vyIsNative(at, j)")
+                .replace("p[k] == 0x83 && p[k + 1] == 0x79 && p[k + 2] == 0x10", "vyIsNative(p, k)")
         })
         .collect()
 }

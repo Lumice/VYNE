@@ -12,6 +12,8 @@
 #include <string>
 #include <unordered_map>
 
+extern "C" void *shvi_title_base(uint64_t *size);
+
 namespace {
 struct Hook {
     uint64_t handle;
@@ -54,6 +56,11 @@ MH_STATUS set(Hook &h, bool on) {
     return status(s);
 }
 
+// A jump, as every hook writes over a function's start.
+bool jumps(const uint8_t *f) {
+    return f[0] == 0xE9 || (f[0] == 0xFF && f[1] == 0x25);
+}
+
 template <class F> MH_STATUS each(void *target, F f) {
     std::lock_guard<std::mutex> l(g_mu);
     if (target) {
@@ -65,6 +72,25 @@ template <class F> MH_STATUS each(void *target, F f) {
     return MH_OK;
 }
 }  // namespace
+
+// Only where a function has another mod's hook: what VYNE hooked itself reads as it does on Windows,
+// and code changed anywhere else stays "not as expected".
+bool vyOwnBytesAre(const void *at, const void *bytes, size_t n) {
+    const pengvin_host_api_t *host = vyneHost();
+    uint64_t size = 0;
+    const uintptr_t base = uintptr_t(shvi_title_base(&size));
+    const uintptr_t a = uintptr_t(at), start = a & ~uintptr_t(15);  // the title aligns its functions to 16
+    uint8_t own[64];
+    if (!host || !base || start < base || a - base >= size || n > sizeof own || !jumps(reinterpret_cast<const uint8_t *>(start)))
+        return false;
+    {
+        std::lock_guard<std::mutex> l(g_mu);
+        if (g_hooks.count(reinterpret_cast<void *>(start)))
+            return false;
+    }
+    const auto &more = host->detours_more;
+    return more.original_bytes(more.ctx, a, own, n) && !memcmp(own, bytes, n);
+}
 
 MH_STATUS MH_Initialize() {
     return MH_OK;
@@ -90,6 +116,7 @@ MH_STATUS MH_CreateHook(void *target, void *detour, void **original) {
     desc.detour = uintptr_t(detour);
     desc.out_original = original ? reinterpret_cast<uintptr_t *>(original) : &unused;
     Hook h{};
+    const bool shared = jumps(static_cast<const uint8_t *>(target));
     const uint32_t s = host->detours.install(host->detours.ctx, &desc, &h.handle);
     if (s != PENGVIN_HOOK_OK) {
         char line[128];
@@ -97,6 +124,12 @@ MH_STATUS MH_CreateHook(void *target, void *detour, void **original) {
                  reason(s));
         logLine(line);
         return status(s);
+    }
+    if (shared) {
+        char line[96];
+        snprintf(line, sizeof line, "hook at 0x%llX shared with another mod",
+                 (unsigned long long)(uintptr_t(target) - host->title_base));
+        logLine(line);
     }
     h.on = host->detours.set_enabled(host->detours.ctx, h.handle, false) != PENGVIN_HOOK_OK;
     g_hooks.emplace(target, h);
