@@ -1,13 +1,31 @@
 VYNE - mod menu for GTA VI (Xbox Series build 1.0.2.1), story mode
 
-INSTALL
+WINDOWS
 1. Unzip everything.
 2. Close the game and double-click INSTALL-VYNE.cmd.
 3. It lists the emulators it finds. Type the number of yours, paste or drag its folder, or type B to browse.
 4. Start the game and press F4.
 
+LMB (LarpMoreBetter): pick the folder that has larp-launcher.exe in it. VYNE goes in its mods folder.
+In the LMB launcher, leave Clean Session off, because it starts the game without mods.
+
+LINUX (PengVIn 0.3.2 or newer)
+1. Unzip everything and close the game.
+2. Open a terminal in this folder and run: bash LINUX-ONLY.sh
+3. It lists the PengVIn mods folders it finds. Press Enter for the first, type a number, or paste another.
+4. Start the game, load story mode and press F4.
+Remove it: bash LINUX-ONLY.sh --uninstall
+
+FILES
+Windows uses INSTALL-VYNE.cmd, UNINSTALL-VYNE.cmd, install-vyne.ps1, plugins and vise.
+Linux uses LINUX-ONLY.sh and pengvin.
+
+UPDATING
+Close the game and run the installer of the new version. Your settings stay.
+
 KEYS
 F4 menu, F5 quick bar. On any row (feature, place, vehicle, weapon): Insert adds it to Favourites, Home gives it a hotkey.
+Controller: RB + D-pad Up opens the menu.
 All keys can be changed in Settings > Hotkeys. Any key or mouse button works.
 The numpad moves through the menu, also while you type in a search.
 As an animal: attack, aim + attack, or hold attack to grab. As a bird: Space takes off, Ctrl goes down and lands.
@@ -15,6 +33,8 @@ As an animal: attack, aim + attack, or hold attack to grab. As a bird: Space tak
 BY HAND
 1. Install VISE. If you have it already, leave it.
 2. Copy what is in the plugins folder here into VISE's plugins folder.
+On LMB you don't need VISE: copy VYNE.asi and the VYNE folder from plugins into LMB's mods folder.
+Linux: copy the folder pengvin/vyne into PengVIn's mods folder and switch VYNE on in the launcher under Mods.
 
 Nothing goes in the GTA 6 folder. If VYNE or another trainer.asi is still in a "shvi" folder there, move it out.
 UNINSTALL-VYNE.cmd takes VYNE out again.

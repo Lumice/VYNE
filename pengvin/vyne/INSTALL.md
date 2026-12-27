@@ -9,7 +9,7 @@ curl -fLO https://git.gtahub.st/Anh/VYNE/raw/branch/main/LINUX-ONLY.sh
 bash LINUX-ONLY.sh
 ```
 
-It does all the steps below: it finds the mods folder, builds VYNE and switches it on. Run it again to update, or with `--uninstall` to remove VYNE and keep its settings.
+Or unzip `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases) and run the script in it. It finds the mods folder, puts the ready-made VYNE in it and switches it on; only on older systems it has to build it. By hand: copy the folder `pengvin/vyne` of the zip into the mods folder and switch VYNE on in the launcher. Run it again to update, or with `--uninstall` to remove VYNE and keep its settings.
 
 ## Install in the launcher
 

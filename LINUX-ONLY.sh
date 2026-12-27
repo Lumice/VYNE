@@ -5,6 +5,7 @@
 #   bash LINUX-ONLY.sh                     install or update
 #   bash LINUX-ONLY.sh /path/to/mods       the same, into this mods folder
 #   bash LINUX-ONLY.sh --uninstall         remove VYNE, keep its settings
+#   bash LINUX-ONLY.sh --build             build it here instead of using the ready-made one
 #
 # What goes where, inside PengVIn's mods folder:
 #   vyne/                  the mod
@@ -88,7 +89,7 @@ tools() {
     id=$(. /etc/os-release 2>/dev/null && echo "${ID:-}") || true
     like=$(. /etc/os-release 2>/dev/null && echo " ${ID:-} ${ID_LIKE:-} ") || true
     [[ $id != steamos && ! -e /run/ostree-booted ]] ||
-      stop "This system cannot install a compiler. Run this script inside PengVIn's box: distrobox enter pengvin -- bash LINUX-ONLY.sh"
+      stop "VYNE has to be built, and this system cannot install a compiler. Run this script inside PengVIn's box: distrobox enter pengvin -- bash LINUX-ONLY.sh"
     case $like in
       *" fedora "* | *" rhel "*) cmd="sudo dnf install gcc-c++" ;;
       *" debian "* | *" ubuntu "*) cmd="sudo apt install g++" ;;
@@ -106,6 +107,37 @@ tools() {
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
     command -v cargo >/dev/null || stop "Rust is installed, but cargo was not found. Open a new terminal and run this again."
   fi
+}
+
+# Whether this system's own libraries are new enough for the ready-made library.
+loads() {
+  local out
+  out=$(LC_ALL=C ldd "$1" 2>&1) || return 1
+  [[ $out != *"not found"* ]]
+}
+
+# The newest release's ready-made mod, in $work/release/pengvin/vyne.
+get_release() {
+  local url
+  command -v curl >/dev/null || stop "This script needs curl to download VYNE. Or unzip VYNE-Release.zip and run the script in it."
+  say "Downloading VYNE"
+  url=$(curl --proto '=https' -fsSL --retry 2 https://git.gtahub.st/api/v1/repos/Anh/VYNE/releases/latest |
+    grep -oE 'https://git\.gtahub\.st/[^"]*/VYNE-Release\.zip' | head -n 1) || return 1
+  curl --proto '=https' -fL --retry 2 -o "$work/release.zip" "$url" || return 1
+  mkdir -- "$work/unzipped"
+  if command -v unzip >/dev/null; then unzip -q "$work/release.zip" -d "$work/unzipped"
+  elif command -v bsdtar >/dev/null; then bsdtar -xf "$work/release.zip" -C "$work/unzipped"
+  elif command -v python3 >/dev/null; then python3 -I -m zipfile -e "$work/release.zip" "$work/unzipped"
+  else return 1
+  fi || return 1
+  mv -- "$work/unzipped/VYNE-Release" "$work/release" && [[ -f $work/release/pengvin/vyne/libvyne.so ]]
+}
+
+get_source() {
+  say "Downloading VYNE's source"
+  mkdir -- "$work/source"
+  curl --proto '=https' -fL --retry 2 -o "$work/vyne.tar.gz" "$site/archive/main.tar.gz" || stop "The download failed. Try again later."
+  tar -xzf "$work/vyne.tar.gz" -C "$work/source" --strip-components=1
 }
 
 # Switches VYNE on, as the launcher does.
@@ -130,11 +162,12 @@ switch_on() {
 }
 
 main() {
-  local uninstall= mods= arg here= source version dest staging name
+  local uninstall= build= mods= arg here= source= version library dest staging name
   for arg in "$@"; do
     case $arg in
       --uninstall) uninstall=1 ;;
-      -h | --help) printf 'bash LINUX-ONLY.sh [--uninstall] [mods folder]\n'; return ;;
+      --build) build=1 ;;
+      -h | --help) printf 'bash LINUX-ONLY.sh [--uninstall | --build] [mods folder]\n'; return ;;
       -*) stop "Unknown option $arg" ;;
       *) mods=$(full "$arg"); [[ -d $mods ]] || stop "There is no folder $mods" ;;
     esac
@@ -159,29 +192,37 @@ main() {
       stop "This VYNE came from another source in PengVIn's launcher. Remove it there first; your settings stay."
     fi
   fi
-  tools
-
   work=${XDG_CACHE_HOME:-$HOME/.cache}
   mkdir -p -- "$work"
   work=$(mktemp -d "$work/vyne-install.XXXXXX")
-  # Beside its own source, as in a copy of the repository: build that. Else get the newest.
   [[ ! -f ${BASH_SOURCE[0]:-} ]] || here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-  if [[ -n $here && -f $here/pengvin/vyne/mod.toml && -d $here/samples/trainer ]]; then
-    source=$here
+  # Ready-made in the unzipped release, else in a copy of the repository, else the newest release.
+  if [[ -z $build && -n $here && -f $here/pengvin/vyne/libvyne.so ]]; then
+    source=$here/pengvin/vyne
+  elif [[ -n $here && -f $here/pengvin/vyne/build.rs && -d $here/samples/trainer ]]; then
+    build=1 source=$here/pengvin/vyne
+  elif [[ -z $build ]] && get_release; then
+    source=$work/release/pengvin/vyne
   else
-    say "Downloading VYNE"
-    source=$work/source
-    mkdir -- "$source"
-    curl --proto '=https' -fL --retry 2 -o "$work/vyne.tar.gz" "$site/archive/main.tar.gz" || stop "The download failed. Try again later."
-    tar -xzf "$work/vyne.tar.gz" -C "$source" --strip-components=1
+    build=1
   fi
-  source=$source/pengvin/vyne
+  if [[ -z $build ]] && ! loads "$source/libvyne.so"; then
+    printf '\nThe ready-made VYNE needs a newer Linux than this one, so it is built here instead.\n'
+    build=1 source=
+  fi
+  if [[ -n $build ]]; then
+    tools
+    [[ -n $source ]] || { get_source; source=$work/source/pengvin/vyne; }
+  fi
   version=$(sed -nE 's/^version = "([^"]*)".*/\1/p' "$source/mod.toml")
-
-  say "Building VYNE $version (a few minutes, about 3 GB of memory)"
-  (cd -- "$source" && cargo build --profile quick --locked --target-dir "$work/target") ||
-    stop "The build failed. Nothing was changed. The lines above say why; add them to your bug report."
-  [[ -f $work/target/quick/libvyne.so ]] || stop "The build made no libvyne.so. Nothing was changed."
+  library=$source/libvyne.so
+  if [[ -n $build ]]; then
+    say "Building VYNE $version (a few minutes, about 3 GB of memory)"
+    (cd -- "$source" && cargo build --profile quick --locked --target-dir "$work/target") ||
+      stop "The build failed. Nothing was changed. The lines above say why; add them to your bug report."
+    library=$work/target/quick/libvyne.so
+    [[ -f $library ]] || stop "The build made no libvyne.so. Nothing was changed."
+  fi
 
   say "Installing"
   mkdir -p -- "$mods"
@@ -189,7 +230,7 @@ main() {
   rm -rf -- "$staging"
   mkdir -- "$staging"
   for name in mod.toml icon.svg README.md LICENSE THIRD-PARTY.txt; do cp -- "$source/$name" "$staging/"; done
-  cp -- "$work/target/quick/libvyne.so" "$staging/"
+  cp -- "$library" "$staging/libvyne.so"
   cat >"$staging/.pengvin-browser.json" <<JSON
 {
   "id": "vyne",
@@ -218,7 +259,7 @@ JSON
     printf 'Switch VYNE on in the launcher: Mods, then Installed. '
   fi
   printf 'If the game or the launcher is open, restart it.\nLoad story mode and press F4 (controller: RB + d-pad up).\n'
-  printf 'To update, run this script again. Log: %s\n' "$mods/.pengvin/logs/vyne.log"
+  printf 'To update, run the LINUX-ONLY.sh of the newest release. Log: %s\n' "$mods/.pengvin/logs/vyne.log"
 }
 
 main "$@"

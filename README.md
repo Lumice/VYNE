@@ -46,14 +46,14 @@ You can also download only `INSTALL-VYNE.cmd` from Releases and double-click it:
 
 VYNE also runs on Linux with [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) 0.3.2 or newer.
 
-**With the installer:** open a terminal and run
+1. Download `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases), the same file as for Windows, and unzip everything.
+2. Close the game, open a terminal in the `VYNE-Release` folder and run `bash LINUX-ONLY.sh`.
+3. It lists the PengVIn mods folders it finds. Press Enter for the first, type a number, or paste another.
+4. Start the game, load story mode and press **F4**.
 
-```sh
-curl -fLO https://git.gtahub.st/Anh/VYNE/raw/branch/main/LINUX-ONLY.sh
-bash LINUX-ONLY.sh
-```
+Everything it installs is in the zip, so you don't need Rust or a compiler. Only on systems older than about Ubuntu 24.04 it has to build VYNE, and asks before it installs what is missing. Run the script of a newer release to update, or `bash LINUX-ONLY.sh --uninstall` to remove VYNE. Your settings and other mods stay.
 
-It finds your PengVIn mods folder (or you paste another), builds VYNE, which takes a few minutes, and switches it on. If Rust or a C++ compiler is missing, it asks before it installs them. Run it again to update, or `bash LINUX-ONLY.sh --uninstall` to remove VYNE. Your settings and other mods stay.
+You can also download only `LINUX-ONLY.sh`: it gets the rest by itself.
 
 **In the launcher instead:** you need Rust and a C++ compiler.
 
@@ -108,7 +108,7 @@ All of these keys and the controller buttons for opening the menu can be changed
 
 *Linux*
 - VYNE now runs on Linux with PengVIn. See [Linux](https://git.gtahub.st/Anh/VYNE#linux) in the install guide.
-- New installer for Linux: `LINUX-ONLY.sh`.
+- `VYNE-Release.zip` is now for Windows and Linux. On Linux, run `LINUX-ONLY.sh` in it. Nothing has to be built on most systems.
 - The wardrobe, gun shop and mechanic should now open when another mod, such as Wasted Extender or Villain Wear, changes the same parts of the game. Before, the mechanic said "NOT READY".
 
 **1.0.2**
