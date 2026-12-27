@@ -32,8 +32,6 @@ For GTA VI, Xbox Series build 1.0.2.1, story mode.
 3. It lists the emulators it finds. Type the number of yours, paste or drag its folder, or type B to browse.
 4. Start the game the way you always do and press **F4** for the menu. **F5** is the quick bar.
 
-You can also download only `INSTALL-VYNE.cmd` from Releases and double-click it: it gets the rest by itself.
-
 **LMB:** pick the folder that has `larp-launcher.exe` in it. In the LMB launcher, leave **Clean Session** off, because it starts the game without mods.
 
 **Updating:** close the game and run `INSTALL-VYNE.cmd` again. Your settings stay.
@@ -52,8 +50,6 @@ VYNE also runs on Linux with [PengVIn](https://git.gtahub.st/pengvin-community/p
 4. Start the game, load story mode and press **F4**.
 
 Everything it installs is in the zip, so you don't need Rust or a compiler. Only on systems older than about Ubuntu 24.04 it has to build VYNE, and asks before it installs what is missing. Run the script of a newer release to update, or `bash LINUX-ONLY.sh --uninstall` to remove VYNE. Your settings and other mods stay.
-
-You can also download only `LINUX-ONLY.sh`: it gets the rest by itself.
 
 **In the launcher instead:** you need Rust and a C++ compiler.
 
@@ -95,7 +91,6 @@ All of these keys and the controller buttons for opening the menu can be changed
 
 *New*
 - **Parts from uniques** (Weapons > Gun Editor): put single parts of a unique gun on your own gun of the same kind, for example only its magazine.
-- `INSTALL-VYNE.cmd` works on its own: download only that file and it gets the rest.
 
 *Changed*
 - **Save everything automatically** is on from the start. You can turn it off in Settings.

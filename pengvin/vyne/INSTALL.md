@@ -4,12 +4,13 @@ VYNE as a native mod for [PengVIn](https://git.gtahub.st/pengvin-community/pengv
 
 ## Install with the script
 
+Unzip `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases), open a terminal in its folder and run:
+
 ```sh
-curl -fLO https://git.gtahub.st/Anh/VYNE/raw/branch/main/LINUX-ONLY.sh
 bash LINUX-ONLY.sh
 ```
 
-Or unzip `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases) and run the script in it. It finds the mods folder, puts the ready-made VYNE in it and switches it on; only on older systems it has to build it. By hand: copy the folder `pengvin/vyne` of the zip into the mods folder and switch VYNE on in the launcher. Run it again to update, or with `--uninstall` to remove VYNE and keep its settings.
+It finds the mods folder, puts the ready-made VYNE in it and switches it on; only on older systems it has to build it. Run the script of a newer release to update, or with `--uninstall` to remove VYNE and keep its settings. By hand: copy the folder `pengvin/vyne` of the zip into the mods folder and switch VYNE on in the launcher.
 
 ## Install in the launcher
 
