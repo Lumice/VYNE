@@ -38,24 +38,6 @@ These are the builds VYNE is tested on. The steps are in the [install guide](#in
 
 **[Every feature is listed in the docs](docs/README.md)**, one page for each category, with all the quick commands.
 
-## More of the menu
-
-Click a picture to see everything on that page.
-
-<table>
-  <tr>
-    <td width="25%" valign="top" align="center"><a href="docs/spawn.md"><img src="docs/images/spawn.png" alt="VYNE menu: Spawn"></a><br><b><a href="docs/spawn.md">Spawn</a></b></td>
-    <td width="25%" valign="top" align="center"><a href="docs/time.md"><img src="docs/images/time.png" alt="VYNE menu: Time"></a><br><b><a href="docs/time.md">Time</a></b></td>
-    <td width="25%" valign="top" align="center"><a href="docs/story.md"><img src="docs/images/story.png" alt="VYNE menu: Story"></a><br><b><a href="docs/story.md">Story</a></b></td>
-    <td width="25%" valign="top" align="center"><a href="docs/misc.md"><img src="docs/images/misc.png" alt="VYNE menu: Misc"></a><br><b><a href="docs/misc.md">Misc</a></b></td>
-  </tr>
-  <tr>
-    <td width="25%" valign="top" align="center"><a href="docs/favourites.md"><img src="docs/images/favourites.png" alt="VYNE menu: Favourites"></a><br><b><a href="docs/favourites.md">Favourites</a></b></td>
-    <td width="25%" valign="top" align="center"><a href="docs/settings.md"><img src="docs/images/settings.png" alt="VYNE menu: Settings"></a><br><b><a href="docs/settings.md">Settings</a></b></td>
-    <td width="25%" valign="top" align="center"><a href="docs/appearance.md"><img src="docs/images/appearance.png" alt="VYNE menu: Appearance"></a><br><b><a href="docs/appearance.md">Appearance</a></b></td>
-  </tr>
-</table>
-
 ## New in 1.0.3
 
 *New*
