@@ -7,14 +7,14 @@
 <p align="center">A free, open source story mode menu for <b>GTA VI</b>, for Windows and Linux.</p>
 
 <p align="center">
-  <b><a href="https://git.gtahub.st/Anh/VYNE/releases">Download</a></b> · <a href="docs/README.md">Docs</a> · <a href="docs/quick-commands.md">Quick commands</a> · <a href="#keybinds">Keybinds</a> · <a href="CHANGELOG.md">Changelog</a> · <b>Source:</b> <a href="https://github.com/VYNEMenu/VYNE">GitHub</a> and <a href="https://git.gtahub.st/Anh/VYNE">GTAHub</a>
+  <b>Download:</b> <a href="https://github.com/VYNEMenu/VYNE/releases">GitHub</a> or <a href="https://git.gtahub.st/Anh/VYNE/releases">GTAHub</a> · <a href="docs/README.md">Docs</a> · <a href="docs/quick-commands.md">Quick commands</a> · <a href="#keybinds">Keybinds</a> · <a href="CHANGELOG.md">Changelog</a> · <b>Source:</b> <a href="https://github.com/VYNEMenu/VYNE">GitHub</a> and <a href="https://git.gtahub.st/Anh/VYNE">GTAHub</a>
 </p>
 
 VYNE is an all in one mod menu that lets you manage your whole game A fully unlocked wardrobe, become any character, grant urself any weapon vehicle customization anywhere, a full barber/tattoo/body/wardrobe avatar editor, hidden interiors and map add-ons, and a clean, themeable interface with a quick-command menu.
 
 ## Which download
 
-There is one download for everything: `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases). It is for GTA VI, Xbox Series build 1.0.2.1, story mode.
+There is one download for everything: `VYNE-Release.zip` from [GitHub](https://github.com/VYNEMenu/VYNE/releases) or [GTAHub](https://git.gtahub.st/Anh/VYNE/releases), the same file on both. It is for GTA VI, Xbox Series build 1.0.2.1, story mode.
 
 | You play on | Run this from the zip |
 |---|---|
@@ -79,7 +79,7 @@ What changed in older versions is in the [changelog](CHANGELOG.md).
 
 ## Install guide
 
-1. Download `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases) and unzip everything.
+1. Download `VYNE-Release.zip` from [GitHub](https://github.com/VYNEMenu/VYNE/releases) or [GTAHub](https://git.gtahub.st/Anh/VYNE/releases) and unzip everything.
 2. Close the game and double-click `INSTALL-VYNE.cmd`.
 3. It lists the emulators it finds. Type the number of yours, paste or drag its folder, or type B to browse.
 4. Start the game the way you always do and press **F4** for the menu. **F5** is the quick bar.
@@ -96,7 +96,7 @@ What changed in older versions is in the [changelog](CHANGELOG.md).
 
 VYNE also runs on Linux with [PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods) 0.3.2 or newer.
 
-1. Download `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases), the same file as for Windows, and unzip everything.
+1. Download `VYNE-Release.zip` from [GitHub](https://github.com/VYNEMenu/VYNE/releases) or [GTAHub](https://git.gtahub.st/Anh/VYNE/releases), the same file as for Windows, and unzip everything.
 2. Close the game, open a terminal in the `VYNE-Release` folder and run `bash LINUX-ONLY.sh`.
 3. It lists the PengVIn mods folders it finds. Press Enter for the first, type a number, or paste another.
 4. Start the game, load story mode and press **F4**.
