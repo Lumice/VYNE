@@ -1,5 +1,7 @@
 # Story
 
+<p align="center"><img src="images/story.png" alt="The Story page in VYNE" width="380"></p>
+
 **On this page:** [Progress](#progress) · [Skip missions](#skip-missions) · [Mission Replay](#mission-replay) · [Load chapter](#load-chapter) · [Mission saves](#mission-saves) · [Encounters](#encounters) · [Characters](#characters) · [Story tools](#story-tools) · [Collectibles](#collectibles) · [Documents](#documents) · [Phone apps](#phone-apps)
 
 Save your game first. These change your story progress.

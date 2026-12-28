@@ -1,5 +1,7 @@
 # Weather
 
+<p align="center"><img src="images/weather.png" alt="The Weather page in VYNE" width="380"></p>
+
 - **Weather**: Sunny, Overcast, Fog, Hurricane, Thunderstorm
 - **Hold selected weather**
 - **Random weather**

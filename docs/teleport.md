@@ -1,5 +1,7 @@
 # Teleport
 
+<p align="center"><img src="images/teleport.png" alt="The Teleport page in VYNE" width="380"></p>
+
 **On this page:** [Quick](#quick) · [World landmarks](#world-landmarks) · [More places](#more-places) · [Saved positions](#saved-positions) · [Saved locations](#saved-locations) · [Coordinates](#coordinates) · [Interiors](#interiors) · [IPL Menu: hidden maps](#ipl-menu-hidden-maps) · [IPL Menu: all map sets](#ipl-menu-all-map-sets) · [Trains](#trains) · [Fun](#fun)
 
 - **Teleport to waypoint**: loads the area first, so you don't fall through the world

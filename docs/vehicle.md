@@ -1,5 +1,7 @@
 # Vehicle
 
+<p align="center"><img src="images/vehicle.png" alt="The Vehicle page in VYNE" width="380"></p>
+
 **On this page:** [Open Mechanic Menu](#open-mechanic-menu) · [Vehicle Spawner](#vehicle-spawner) · [Saved cars](#saved-cars) · [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Tricks](#driving-tricks) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Customize Vehicle](#customize-vehicle) · [Tuning](#tuning)
 
 ## Open Mechanic Menu

@@ -1,10 +1,29 @@
-# VYNE
+# VYNE v1.0.3
+
+<p align="center">
+  <img src="docs/images/menu.png" alt="VYNE, the story mode toolkit: Main menu, Player, Vehicle, Weapons, Teleport, World and Weather" width="100%">
+</p>
+
+<p align="center">A free, open source story mode menu for <b>GTA VI</b>, for Windows and Linux.</p>
+
+<p align="center">
+  <b><a href="https://git.gtahub.st/Anh/VYNE/releases">Download</a></b> · <a href="docs/README.md">Docs</a> · <a href="docs/quick-commands.md">Quick commands</a> · <a href="#keybinds">Keybinds</a> · <a href="CHANGELOG.md">Changelog</a> · <b>Source:</b> <a href="https://github.com/VYNEMenu/VYNE">GitHub</a> and <a href="https://git.gtahub.st/Anh/VYNE">GTAHub</a>
+</p>
 
 VYNE is an all in one mod menu that lets you manage your whole game A fully unlocked wardrobe, become any character, grant urself any weapon vehicle customization anywhere, a full barber/tattoo/body/wardrobe avatar editor, hidden interiors and map add-ons, and a clean, themeable interface with a quick-command menu.
 
-**[Every feature is listed in the docs on GTAHub](docs/README.md)**, one page for each category, with all the quick commands. The [default keybinds](#keybinds) are further down.
+## Which download
 
-Some features with descriptions:
+There is one download for everything: `VYNE-Release.zip` from [Releases](https://git.gtahub.st/Anh/VYNE/releases). It is for GTA VI, Xbox Series build 1.0.2.1, story mode.
+
+| You play on | Run this from the zip |
+|---|---|
+| **Larp**, **Vodka** or **LMB** (LarpMoreBetter 0.9.0) on Windows | `INSTALL-VYNE.cmd` |
+| **PengVIn** 0.3.2 or newer on Linux | `LINUX-ONLY.sh` |
+
+These are the builds VYNE is tested on. The steps are in the [install guide](#install-guide).
+
+## Features
 
 - **Fully Unlocked Wardrobe** — Every clothing item and accessory in the game, including ones you usually can't find in the menu and worn instantly with nothing bought or unlocked in your save.
 - **Become Anyone** — Turn into any of 2,715 characters and NPCs.
@@ -17,13 +36,46 @@ Some features with descriptions:
 - **Quick Bar** — Easily access features with the quick bar menu
 - **Hotkeys and Favourites** — Easily customize your experience and how you want to use the menu. Favourite anything and add Hotkeys
 
-## Tested on
+**[Every feature is listed in the docs](docs/README.md)**, one page for each category, with all the quick commands.
 
-- Larp
-- Vodka
-- LMB (LarpMoreBetter 0.9.0)
+## More of the menu
 
-For GTA VI, Xbox Series build 1.0.2.1, story mode.
+Click a picture to see everything on that page.
+
+<table>
+  <tr>
+    <td width="25%" valign="top" align="center"><a href="docs/spawn.md"><img src="docs/images/spawn.png" alt="VYNE menu: Spawn"></a><br><b><a href="docs/spawn.md">Spawn</a></b></td>
+    <td width="25%" valign="top" align="center"><a href="docs/time.md"><img src="docs/images/time.png" alt="VYNE menu: Time"></a><br><b><a href="docs/time.md">Time</a></b></td>
+    <td width="25%" valign="top" align="center"><a href="docs/story.md"><img src="docs/images/story.png" alt="VYNE menu: Story"></a><br><b><a href="docs/story.md">Story</a></b></td>
+    <td width="25%" valign="top" align="center"><a href="docs/misc.md"><img src="docs/images/misc.png" alt="VYNE menu: Misc"></a><br><b><a href="docs/misc.md">Misc</a></b></td>
+  </tr>
+  <tr>
+    <td width="25%" valign="top" align="center"><a href="docs/favourites.md"><img src="docs/images/favourites.png" alt="VYNE menu: Favourites"></a><br><b><a href="docs/favourites.md">Favourites</a></b></td>
+    <td width="25%" valign="top" align="center"><a href="docs/settings.md"><img src="docs/images/settings.png" alt="VYNE menu: Settings"></a><br><b><a href="docs/settings.md">Settings</a></b></td>
+    <td width="25%" valign="top" align="center"><a href="docs/appearance.md"><img src="docs/images/appearance.png" alt="VYNE menu: Appearance"></a><br><b><a href="docs/appearance.md">Appearance</a></b></td>
+  </tr>
+</table>
+
+## New in 1.0.3
+
+*New*
+- **Parts from uniques** (Weapons > Gun Editor): put single parts of a unique gun on your own gun of the same kind, for example only its magazine.
+
+*Changed*
+- **Save everything automatically** is on from the start. You can turn it off in Settings.
+
+*Fixed*
+- Gun shop: the unique or parts you pick stay on when you go back to the list and when you leave the shop.
+- Gun shop: every part in a bundle is now unlocked, so all bundles should be for sale. If one still isn't, please send `shvi.log` from the VYNE folder.
+- Save & Load shows what it last saved or loaded.
+- Swapping guns on the weapon wheel answers faster, and the normal wheel comes up if the swap page does not.
+
+*Linux*
+- VYNE now runs on Linux with PengVIn. See [Linux](#linux) in the install guide.
+- `VYNE-Release.zip` is now for Windows and Linux. On Linux, run `LINUX-ONLY.sh` in it. Nothing has to be built on most systems.
+- The wardrobe, gun shop and mechanic should now open when another mod, such as Wasted Extender or Villain Wear, changes the same parts of the game. Before, the mechanic said "NOT READY".
+
+What changed in older versions is in the [changelog](CHANGELOG.md).
 
 ## Install guide
 
@@ -85,69 +137,14 @@ These are the default keybinds.
 
 All of these keys and the controller buttons for opening the menu can be changed in **Settings > Hotkeys**, and **Reset Keys** puts them back. You can also give almost any row in the menu, like a car, a gun or a teleport place, its own key, up to 3 keys held together, or 2 or more controller buttons held together.
 
-## Updates
+## Problems
 
-**1.0.3**
+Open an [issue](https://github.com/VYNEMenu/VYNE/issues) with `start.log` and `shvi.log` from the VYNE folder, and say which build you play on.
 
-*New*
-- **Parts from uniques** (Weapons > Gun Editor): put single parts of a unique gun on your own gun of the same kind, for example only its magazine.
+## Credits and licence
 
-*Changed*
-- **Save everything automatically** is on from the start. You can turn it off in Settings.
+Made by Anh. The Linux port is made by Joshuu. VYNE uses parts of other people's open source work: see the [credits](LICENSES/CREDITS.txt) and their [licences](LICENSES).
 
-*Fixed*
-- Gun shop: the unique or parts you pick stay on when you go back to the list and when you leave the shop.
-- Gun shop: every part in a bundle is now unlocked, so all bundles should be for sale. If one still isn't, please send `shvi.log` from the VYNE folder.
-- Save & Load shows what it last saved or loaded.
-- Swapping guns on the weapon wheel answers faster, and the normal wheel comes up if the swap page does not.
+Licence: [GPL-3.0](LICENSE).
 
-*Linux*
-- VYNE now runs on Linux with PengVIn. See [Linux](https://git.gtahub.st/Anh/VYNE#linux) in the install guide.
-- `VYNE-Release.zip` is now for Windows and Linux. On Linux, run `LINUX-ONLY.sh` in it. Nothing has to be built on most systems.
-- The wardrobe, gun shop and mechanic should now open when another mod, such as Wasted Extender or Villain Wear, changes the same parts of the game. Before, the mechanic said "NOT READY".
-
-**1.0.2**
-
-*LMB*
-- VYNE now runs on LMB (LarpMoreBetter 0.9.0). The installer finds LMB, puts VYNE in its `mods` folder and leaves your other mods alone. VISE is not needed there. In the LMB launcher, leave Clean Session off.
-
-*New*
-- **Gun shop from anywhere**: the game's own gun shop screen, right where you are and free. You can modify any gun without buying it. It has a Your Guns tab and a Uniques tab, and you choose if guns go to your loadout or your stash.
-- **Items + Money** (Player): over 1,600 items in 16 kinds with search, such as collectibles, memberships, food, contraband and hunted animals. You can hold items in your hands in 17 ways. Food goes in your hand and is only eaten when you click.
-- Jewelry, drugs and cash come in one stash bag on your back, which keeps its things. There is a button to take it off.
-- Carry up to 9999 of the things that stack, throwables too. Rows show how many you have.
-- **Weapon Spawner by kind**: pistols, SMGs, shotguns and so on, with one search for all of them. Uniques and Standouts have a gold star and the word behind the name.
-- **More ammo types**: flamethrower, fireballs, rockets, fireworks, flashbangs and smoke, and a slider for the size.
-- Full Auto and Fast shooting work with throwables.
-- The gravity gun brings things closer or further away with the mouse wheel or the D-pad.
-- The mechanic menu has a Custom tab with Max Out Vehicle, and Open Mechanic Menu is the first row of Vehicle.
-- Remove tracker, Auto Remove Tracker and Spawn without a tracker.
-- Clear beach water when the sea is on land. Swamps and lakes keep their own water.
-- Controller: RB + D-pad Up opens the menu (it was RB + D-pad Left) and you can change it. Hotkeys can be buttons held together.
-- Save everything automatically, a switch for coordinates, and messages only when something goes wrong.
-- A tip under the descriptions, and Take pictures of the menu in Settings.
-- New commands: `gunshop` and `pictures`.
-
-*Changed*
-- Player, Vehicle and the home page are in a new order with fewer tabs. The same features are still there.
-- The docs have every new feature.
-
-*Fixed*
-- The black screen some people had while the game was starting. If you still get it, please send `start.log` and `shvi.log` from the VYNE folder.
-- Black water on flooded land.
-- The Map row in the pause menu staying grey, and M not opening the map.
-- Moving through the menu with the D-pad opened the phone.
-- Tyres that could not be put on in the mechanic menu.
-- The car driving off while you try engines in the mechanic menu, and the camera leaving the wheels.
-- The camera sitting inside big wheels, such as on monster trucks.
-- The empty slot on the weapon wheel now puts your long gun away.
-- Criminal profile and relationship rows now change right away.
-- Telekinesis on people with a helmet: the helmet comes off first.
-- A freeze when a big animal grabbed someone.
-
-**1.0.1**
-- Fixed telekinesis: with your hands empty, clicking while you hold someone pulled out your gun instead of blowing their head up. It happened when Weapons anywhere was on.
-- Fixed fly mode glitching and turning you around in water. Turning is smoother in vehicles too.
-- The Online section is not part of this version.
-
-Licence: GPL-3.0. Credits and the licences of the parts used are in [LICENSES](LICENSES).
+VYNE is a fan project and is not made by or connected to Rockstar Games or Take-Two Interactive.

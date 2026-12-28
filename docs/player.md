@@ -1,5 +1,7 @@
 # Player
 
+<p align="center"><img src="images/player.png" alt="The Player page in VYNE" width="380"></p>
+
 **On this page:** [Player Mods](#player-mods) · [Player Stats](#player-stats) · [No Restrictions](#no-restrictions) · [Avatar Editor](#avatar-editor) · [Change character](#change-character) · [Animations](#animations) · [Items + Money](#items--money) · [Wanted level](#wanted-level)
 
 ## Player Mods

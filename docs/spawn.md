@@ -1,5 +1,7 @@
 # Spawn
 
+<p align="center"><img src="images/spawn.png" alt="The Spawn page in VYNE" width="380"></p>
+
 **On this page:** [Vehicles](#vehicles) · [Peds](#peds) · [Items](#items) · [Story characters](#story-characters) · [Place objects](#place-objects) · [More](#more)
 
 ## Vehicles

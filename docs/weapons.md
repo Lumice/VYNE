@@ -1,5 +1,7 @@
 # Weapons
 
+<p align="center"><img src="images/weapons.png" alt="The Weapons page in VYNE" width="380"></p>
+
 **On this page:** [Ammo, damage and explosions](#ammo-damage-and-explosions) · [Weapon Spawner](#weapon-spawner) · [Gun shop](#gun-shop) · [Weapon editor](#weapon-editor) · [Gun Editor](#gun-editor) · [Saved loadouts](#saved-loadouts)
 
 ## Ammo, damage and explosions

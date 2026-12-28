@@ -1,5 +1,7 @@
 # World
 
+<p align="center"><img src="images/world.png" alt="The World page in VYNE" width="380"></p>
+
 **On this page:** [Traffic chaos](#traffic-chaos) · [Population](#population) · [Nearby](#nearby) · [People nearby](#people-nearby) · [Cars nearby](#cars-nearby) · [Physics](#physics) · [Chaos](#chaos) · [Particles](#particles) · [Map](#map)
 
 - **Game speed**: 0.05 to 4

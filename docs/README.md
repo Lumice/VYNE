@@ -1,5 +1,7 @@
 # VYNE docs
 
+<p align="center"><img src="images/home.png" alt="The VYNE main menu" width="380"></p>
+
 Every feature in VYNE 1.0.3, one page for each category in the menu. For installing and the keys see the [README](../README.md).
 
 | Page | What is in it |
@@ -17,6 +19,7 @@ Every feature in VYNE 1.0.3, one page for each category in the menu. For install
 | [Story](story.md) | Missions, chapters, encounters, story tools and collectibles |
 | [Misc](misc.md) | Powers, overlay, ESP and screen effects |
 | [Settings](settings.md) | Hotkeys, saving and turning everything off |
+| [Appearance](appearance.md) | The look, glow and place of the menu |
 
 **Good to know**
 

@@ -1,5 +1,7 @@
 # Time
 
+<p align="center"><img src="images/time.png" alt="The Time page in VYNE" width="380"></p>
+
 - **Hour**: 0 to 23
 - **Minute**: 0 to 59
 - **Set time**: type it, like 12:00pm or 18:30

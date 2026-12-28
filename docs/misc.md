@@ -1,5 +1,7 @@
 # Misc
 
+<p align="center"><img src="images/misc.png" alt="The Misc page in VYNE" width="380"></p>
+
 **On this page:** [Powers](#powers) · [Overlay](#overlay) · [ESP and crosshair](#esp-and-crosshair) · [Screen and sound](#screen-and-sound) · [Shader debug](#shader-debug) · [Logging](#logging)
 
 ## Powers
