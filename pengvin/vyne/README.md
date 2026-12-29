@@ -10,7 +10,6 @@ A story mode trainer. Every feature is in [the docs](https://git.gtahub.st/Anh/V
 | Switch tabs | Page Up / Page Down | LB / RB |
 | Quick bar (type a command) | F5 | |
 | Preview browser | F6 | |
-| Lighting report | F9 | |
 | Favourite / hotkey for the marked row | Insert / Home | LT + X / LT + Y |
 
 Change them in the menu's **Settings > Hotkeys**.

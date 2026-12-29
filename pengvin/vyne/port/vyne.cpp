@@ -439,11 +439,18 @@ static std::uint64_t g_waitsBefore = 0;
 // How deep this thread held the title's main lock when the tick began: a native that faulted may
 // have left it held, and the title would then stop.
 static int g_lockBefore = 0;
+// Online: again in each frame until no thread is left inside code VYNE changed.
+static bool StopOnline() {
+    if (!vyStop())
+        return false;
+    SHVI_LOG("online: VYNE's hooks are off and its code patches are done with, until a restart");
+    return true;
+}
 extern "C" bool vyne_tick_begin(bool player, bool extra) {
     using namespace shvi;
     static bool undone = false;
     if (g && g->stopped && !undone && !extra)
-        undone = vyStop();
+        undone = StopOnline();
     if (!g || g->stopped)
         return false;
     if (!extra) {
@@ -453,8 +460,8 @@ extern "C" bool vyne_tick_begin(bool player, bool extra) {
             scriptUnregister(&g_pluginModule);
             overlay::FinishTickDrawList(false);
             shvi_weapons_anywhere(0, nullptr, 0);
-            undone = vyStop();
-            SHVI_LOG("online: VYNE's hooks are off and the title's code is back, until a restart");
+            SHVI_LOG("online: VYNE stops");
+            undone = StopOnline();
             return false;
         }
         const bool open = g->ready.Update(g->profile->GameReady(), g->guard.Allowed()) && player;
