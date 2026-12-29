@@ -12,7 +12,7 @@ VICBBE - fxceless (GPL-3.0)
 Open All Interiors - AvixWinner (GPL-3.0)
 Save Garage - NotHGM (GPL-3.0)
 gta6-mission-replay - PhialsBasement (GPL-3.0)
-rage.tools / vi-data - ragetools
+rage.tools / vi-data - ragetools (rage.tools: MIT)
 Too Much Baggage - sjackp
 WebView2 - Microsoft; MinHook - Tsuda Kageyu; Dear ImGui - Omar Cornut; Zydis - zyantific
 Leonida - map catalogue (hiddenmaps.dat)
@@ -25,7 +25,8 @@ Added by the port
 
 The Win32 and script layer (compat/, src/) - PengVIn and the community's Kerosene port (GPL-3.0-or-later)
 ViceHook's plug-in SDK (compat/vicehook) - MIT, licence below
-image, png, zune-jpeg and the crates they use - MIT, or MIT / Apache-2.0 / Zlib at your choice
+image, png, zune-jpeg and the crates they use - MIT, or MIT / Apache-2.0 / Zlib at your choice;
+  moxcms and pxfm - BSD-3-Clause or Apache-2.0 at your choice
 
 ---- Kerosene
 

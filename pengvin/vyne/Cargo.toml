@@ -4,10 +4,10 @@
 [package]
 name = "vyne"
 description = "VYNE, a trainer for the title, as a PengVIn mod"
-version = "1.0.3-pengvin.1"
+version = "1.0.3-pengvin.2"
 edition = "2024"
 rust-version = "1.100"
-license = "GPL-3.0-or-later AND MIT"
+license = "GPL-3.0-only AND GPL-3.0-or-later AND MIT"
 publish = false
 
 [lib]

@@ -151,6 +151,13 @@ void RpBegin(int row) {
     const Vec3 me = A::GET_ENTITY_COORDS(ctx_.ped, true), to = V(at[0], at[1], at[2]);
     if (Dist2(me, to) > 12.0f * 12.0f) StartSafeTeleport(ctx_, r.title, V(to.x, to.y, to.z + 1.0f)), stp_.exact = true, stp_.snap = true;
 }
+bool MsKeepSaves() {
+    if (msSaved_) return true;
+    std::string where;
+    msSaved_ = BackUpSaves(&where);
+    Log(msSaved_ ? "trainer: missions: saves copied to " + where : std::string("trainer: missions: the saves could not be copied"));
+    return msSaved_;
+}
 void MsBegin(int row, bool skip) {
 #ifdef _WIN32
     if (!Valid(ctx_.ped)) return;
@@ -159,6 +166,7 @@ void MsBegin(int row, bool skip) {
     const int run = MsRunning();
     if (run >= 0) {
         if (skip && run == row) {
+            if (!MsKeepSaves()) { MsSay("NOT SKIPPED: YOUR SAVES COULD NOT BE COPIED", 5000); return; }
             msRow_ = row, msScript_ = r.script, msStage_ = 3, msSkip_ = true, msPassed_ = false, msAt_ = now, msArmAt_ = now, msGone_ = 0, msOldTitle_ = saveTitle_;
             MsSay(std::string("SKIPPING THE MISSION YOU ARE IN: ") + r.title, 6000);
         } else MsSay(std::string("A MISSION IS RUNNING: ") + kMissions[run].title + ". FINISH OR QUIT IT FIRST", 5000);
@@ -177,12 +185,7 @@ void MsBegin(int row, bool skip) {
         return;
     }
     msSureRow_ = -1;
-    if (!msSaved_) {
-        std::string where;
-        msSaved_ = BackUpSaves(&where);
-        Log(msSaved_ ? "trainer: missions: saves copied to " + where : std::string("trainer: missions: the saves could not be copied"));
-        if (!msSaved_) { MsSay("NOT STARTED: YOUR SAVES COULD NOT BE COPIED", 5000); return; }
-    }
+    if (!MsKeepSaves()) { MsSay(skip ? "NOT SKIPPED: YOUR SAVES COULD NOT BE COPIED" : "NOT STARTED: YOUR SAVES COULD NOT BE COPIED", 5000); return; }
     msLead_ = false;
     msRow_ = row, msSkip_ = skip, msPassed_ = false, msScript_ = r.script, msAsks_ = 0, msAt_ = now, msNext_ = 0, msGone_ = 0, msArmAt_ = 0, msOldTitle_ = saveTitle_;
     msStage_ = 1;

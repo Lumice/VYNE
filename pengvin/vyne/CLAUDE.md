@@ -76,7 +76,8 @@ These can build without an error and still fail in the game, unless noted:
 
 | VYNE's change | What the port needs |
 |---|---|
-| A new hook, or code that writes over the title's code | `vyPatchCode` and `pv_near_alloc`, as `port.patch` does in `trainer_shootany.inc`. Never `VirtualProtect` or MinHook. |
+| A new hook, or code that writes over the title's code | `vyPatchCode` and `pv_near_alloc`, as `port.patch` does in `trainer_shootany.inc`. Never `VirtualProtect` or MinHook. Hook a function other mods may call, and let only the title's own code see the changed answer (`D_combatTag`): do not write over it. |
+| Something that starts with the library (a static object that makes a thread) | Start it in `Load` in `port/vyne.cpp`, after `shvi_plugin_load`, and end it when `vhshim_stopping()` or `is_blocked()` says so, as `trainer_budget.cpp` does. |
 | A start-up check that asks the title for something | `tests/load.rs` has a stand-in player, not a real one: give it an answer there, as `MAKE_REF` does. Make sure the check itself works in the title. |
 | A new call to a Windows function | The build stops if `compat/` does not have it. Add it to `compat/`, or turn that feature off as the web browser is, and list it under "Not in this port" in `INSTALL.md`. |
 | A function the title calls (a hook's `D_…`), or a named pointer to a title function (`(*o_…)(`) | Mark both `__fastcall` in the patch. The build does not complain without it, and the game crashes. Only the exact text `(*)(` is done by itself. If a new `D_…` is in no hook table, tell the person you work for: it never runs, on Windows either. |
