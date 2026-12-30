@@ -5197,6 +5197,35 @@ void MechEquip(void* ctx) {
     const std::uint64_t none = 0;
     if (was != 0xFFFFFFFFu) vicat::SnapRead(reinterpret_cast<void*>(c[1]), reinterpret_cast<unsigned long long>(&none), 8);
 }
+NativeFn g_starsOrig = nullptr, g_crimesOrig = nullptr;
+bool MechLawAsks() {
+    static constexpr struct { unsigned script, lo, hi; bool door; } kAt[] = {{0xE47A9882u, 0x43627u, 0x438FBu, true}, {0xC3607FD5u, 0x1F4EFu, 0x1F78Cu, false}};
+    for (unsigned long long t : vicat::StackThreads()) {
+        unsigned long long fr = 0, fb = 0, q[2] = {}, code = 0;
+        unsigned h = 0;
+        if (!vicat::SnapRead(&fr, t + 0x48, 8) || !vicat::SnapRead(&fb, t + 0x40, 8) || !fr || fr < fb) continue;
+        if (!vicat::SnapRead(q, fr, 16) || !q[1] || !vicat::SnapRead(&h, q[1] + 0x10, 4) || !vicat::SnapRead(&code, q[1] + 0xE8, 8) || q[0] < code) continue;
+        for (const auto& k : kAt)
+            if (h == k.script && q[0] - code >= k.lo && q[0] - code <= k.hi && (k.door || mechhook::byCar.load(std::memory_order_relaxed))) return true;
+    }
+    return false;
+}
+void MechLawNo(void* ctx, const char* what) {
+    if (!mechhook::on.load(std::memory_order_relaxed) && !mechhook::pns.load(std::memory_order_relaxed)) return;
+    unsigned long long c[2] = {}, v = 0;
+    if (!vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) || !c[1] || !vicat::SnapRead(&v, c[1], 8) || static_cast<int>(v) <= 0 || !MechLawAsks()) return;
+    const std::uint64_t none = 0;
+    vicat::SnapRead(reinterpret_cast<void*>(c[1]), reinterpret_cast<unsigned long long>(&none), 8);
+    static std::atomic<unsigned long long> next{0};
+    const unsigned long long now = GetTickCount64();
+    if (now < next.load()) return;
+    next.store(now + 20000);
+    char b[96];
+    std::snprintf(b, sizeof(b), "trainer: any mechanic: %s (%d) hidden from the shop", what, static_cast<int>(v));
+    shvi::api()->log(b);
+}
+void MechStars(void* ctx) { g_starsOrig(ctx); MechLawNo(ctx, "stars"); }
+void MechCrimes(void* ctx) { g_crimesOrig(ctx); MechLawNo(ctx, "crimes"); }
 void MechCurItem(void* ctx) {
     g_curItemOrig(ctx);
     if (!t_wardBusy) MechRecord();
@@ -5258,6 +5287,14 @@ void MechHooks(unsigned char* base, unsigned long long size) {
     hook(0x04AACC20u, reinterpret_cast<void*>(&MechModFill), reinterpret_cast<void**>(&g_modFillOrig));
     hook(0x04A829C0u, reinterpret_cast<void*>(&MechCurItem), reinterpret_cast<void**>(&g_curItemOrig));
     hook(0x04A82780u, reinterpret_cast<void*>(&MechEquip), reinterpret_cast<void**>(&g_equipOrig));
+    {
+        static constexpr unsigned char kStars[5] = {0x56, 0x48, 0x83, 0xec, 0x30}, kCrimes[6] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x38};
+        const bool fits = size > 0x03E88620u && !std::memcmp(base + 0x03E885A0u, kStars, 5) && !std::memcmp(base + 0x03C0D3C0u, kCrimes, 6);
+        const auto law = [&](unsigned at, void* fn, void** orig) { return MH_CreateHook(base + at, fn, orig) == MH_OK && vyhook::On(base + at) == MH_OK; };
+        const bool a = fits && law(0x03E885A0u, reinterpret_cast<void*>(&MechStars), reinterpret_cast<void**>(&g_starsOrig));
+        const bool b = fits && law(0x03C0D3C0u, reinterpret_cast<void*>(&MechCrimes), reinterpret_cast<void**>(&g_crimesOrig));
+        shvi::api()->log(a && b ? "trainer: any mechanic, also when wanted: ok" : "trainer: any mechanic, also when wanted: FAILED");
+    }
     mechhook::off = &MechOff;
     mechhook::pnsOff = &PnsOff;
     wardhook::moveAnchors = &MechMoveAnchors;

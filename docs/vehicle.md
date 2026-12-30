@@ -2,7 +2,7 @@
 
 <p align="center"><img src="images/vehicle.png" alt="The Vehicle page in VYNE" width="380"></p>
 
-**On this page:** [Open Mechanic Menu](#open-mechanic-menu) · [Vehicle Spawner](#vehicle-spawner) · [Saved cars](#saved-cars) · [My own cars](#my-own-cars) · [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Horn Boost, Jumps & Car Guns](#driving-horn-boost-jumps--car-guns) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Driving: Save & Load](#driving-save--load) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Customize Vehicle](#customize-vehicle) · [Mechanic menu](#mechanic-menu)
+**On this page:** [Open Mechanic Menu](#open-mechanic-menu) · [Vehicle Spawner](#vehicle-spawner) · [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Horn Boost, Jumps & Car Guns](#driving-horn-boost-jumps--car-guns) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Driving: Save & Load](#driving-save--load) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Customize Vehicle](#customize-vehicle) · [Saved cars](#saved-cars) · [My own cars](#my-own-cars) · [Mechanic menu](#mechanic-menu)
 
 ## Open Mechanic Menu
 
@@ -21,18 +21,6 @@ The rows at the bottom of the Vehicle page:
 - **A page for each type**: super, sports, muscle, SUVs, motorcycles, boats, planes and the rest
 - **Standouts**: a page with the game's standout cars, with their own parts and paint. They have a gold star and the word Standout behind the name
 - **Car card**: the game's own stats of the marked vehicle
-
-## Saved cars
-
-- **Save the car I'm in**: every part, paint, wheel, stance and livery on it, and the plate. The name is made for you
-- **Save with a name I type**: type a name, then Enter
-
-## My own cars
-
-The cars the game keeps as yours, one heading for each.
-
-- **Spawn**: puts a copy with the same look and plate next to you
-- **Remove**: the car is no longer yours
 
 ## Driving: Speed & power
 
@@ -133,8 +121,8 @@ Every car can have its own driving options, also two cars of the same kind.
 - **Eject nearest driver**
 - **Explode**
 - **Delete**
-- **Any mechanic takes any vehicle**
-- **Pay 'n' Spray takes any vehicle**
+- **Any mechanic takes any vehicle**: also while you are wanted
+- **Pay 'n' Spray takes any vehicle**: also while you are wanted
 - **Every mechanic sells every part**: exclusive parts too
 - **Mechanic: also parts the game switched off**: may be unfinished
 - **Mechanic menu: lamps only where it is dark**
@@ -221,6 +209,18 @@ Every car can have its own driving options, also two cars of the same kind.
 - **Enter nearest vehicle**
 - **Vehicle convoy**: nearby cars line up and follow you, up to 8
 - **Vehicle convoy: disband**: cars go back to normal
+
+## Saved cars
+
+- **Save the car I'm in**: every part, paint, wheel, stance and livery on it, and the plate. The name is made for you
+- **Save with a name I type**: type a name, then Enter
+
+## My own cars
+
+The cars the game keeps as yours, one heading for each.
+
+- **Spawn**: puts a copy with the same look and plate next to you
+- **Remove**: the car is no longer yours
 
 ## Mechanic menu
 

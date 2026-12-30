@@ -2,7 +2,8 @@ struct OwnedCar { GcGuid guid{}; int id = 0; std::uint32_t item = 0, look = 0, h
 std::vector<OwnedCar> owCars_;
 std::vector<Own> owGuns_;
 shvi::ui::Page* owPage_[2] = {};
-bool owIn_[2] = {};
+bool owIn_[2] = {}, owHere_[2] = {};
+int owCur_[2] = {}; std::string owRow_[2];
 int owLook_ = 0;
 std::uint64_t owTo_ = 0, owGunAt_ = 0;
 struct { OwnedCar car; int tries = 0; std::uint64_t next = 0; } owGone_;
@@ -143,7 +144,7 @@ void OwTick(std::uint64_t now) {
         std::uint32_t d[16] = {};
         if (OwMission() || !OwData(inv, c.guid, d) || static_cast<int>(d[5]) != c.id || OwStory(c.id)) { Log("trainer: your cars: not the same thing any more, left alone"); OwnSay("NOTHING REMOVED, OPEN THE PAGE AGAIN"); owGone_ = {}, owLook_ = 0, owIn_[1] = false; return; }
         alignas(16) unsigned char g[32] = {}; std::memcpy(g, c.guid.data(), 16);
-        const int rc = static_cast<int>(RawNative("_0x3785B81DE362C478", {InvArg(inv), reinterpret_cast<std::uint64_t>(g)})[0]);
+        const int rc = GrDelete(g, kGrWhy[(owGone_.tries - 1) % std::size(kGrWhy)]);
         std::snprintf(b, sizeof(b), "trainer: your cars: removing %08X %s, try %d -> %d", static_cast<unsigned>(c.id), c.name.c_str(), owGone_.tries, rc); Log(b);
         ++owGone_.tries, owGone_.next = now + 500;
         return;
@@ -176,7 +177,7 @@ void OwFill(int k) {
         return;
     }
     if (Feature* f = Find("veh.own")) FeatureRow(p, *f);
-    if (owLook_ == 1 || !owLook_) { p.Button("Looking for your cars...", [] {}).Dim(true); return; }
+    if ((owLook_ == 1 || !owLook_) && owCars_.empty()) { p.Button("Looking for your cars...", [] {}).Dim(true); return; }
     if (owLook_ < 0) { p.Button("Not possible now, press to try again", [this] { owLook_ = 0, owIn_[1] = false; }).Hint("The game has no list during a mission or while it loads"); return; }
     if (owCars_.empty()) p.Section("No cars of your own");
     for (const OwnedCar& c : owCars_) {
@@ -191,13 +192,24 @@ void OwFill(int k) {
 void OwLive(shvi::ui::Menu& menu) {
     for (int k = 0; k < 2; ++k) {
         const bool here = owPage_[k] && menu.IsOpen() && &menu.Current() == owPage_[k];
-        if (!here) { if (k == 1 && owLook_ != 1) owLook_ = 0; owIn_[k] = false; continue; }
+        if (!here) { if (k == 1 && owLook_ != 1) owLook_ = 0; owIn_[k] = owHere_[k] = false; continue; }
         if (k == 1 && !owLook_ && !owGone_.tries) OwAskCars();
-        if (owIn_[k] && !(k == 0 && !owGunAt_ && !gr_.stage)) continue;
-        const int at = menu.Cursor();
+        const auto keep = [&] {
+            const auto& rows = owPage_[k]->Items();
+            owCur_[k] = menu.Cursor(), owHere_[k] = true;
+            owRow_[k] = owCur_[k] >= 0 && owCur_[k] < static_cast<int>(rows.size()) ? rows[static_cast<std::size_t>(owCur_[k])].label : std::string();
+        };
+        if (owIn_[k] && !(k == 0 && !owGunAt_ && !gr_.stage)) { keep(); continue; }
+        int at = owHere_[k] ? owCur_[k] : menu.Cursor();
         if (k == 0) OwGunsRead();
         OwFill(k);
+        if (owHere_[k] && !owRow_[k].empty()) {
+            const auto& rows = owPage_[k]->Items();
+            const auto it = std::find_if(rows.begin(), rows.end(), [&](const auto& r) { return r.label == owRow_[k]; });
+            if (it != rows.end()) at = static_cast<int>(it - rows.begin());
+        }
         menu.SetCursor(std::clamp(at, 0, std::max(0, static_cast<int>(owPage_[k]->Items().size()) - 1)));
         owIn_[k] = true;
+        keep();
     }
 }

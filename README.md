@@ -47,7 +47,7 @@ These are the builds VYNE is tested on. The steps are in the [install guide](#in
 - **Driving, redone**: speeds in km/h, horn boost with its own strength, car jump on the handbrake, and real car guns that you pick in the weapon wheel.
 - **Save the driving options per car**: they come on by themselves when you get in.
 - **Refuel** and **Repair (keep deformation)**.
-- **Pay 'n' Spray takes any vehicle**, next to Any mechanic takes any vehicle.
+- **Pay 'n' Spray takes any vehicle**, next to Any mechanic takes any vehicle. With either one on, they also take your car while you are wanted.
 - **Add to Buck Me**: puts money on your Buck Me account.
 - 2 new quick commands: `owngun` and `buckme`.
 
@@ -57,6 +57,7 @@ These are the builds VYNE is tested on. The steps are in the [install guide](#in
 - Normal mechanics sell what the game gives them. Everything is unlocked only in your own mechanic menu.
 - Save & Load is now in Misc. The Tuning page is gone: its switches are in Vehicle Options, and the rest is in the mechanic menu.
 - While the menu is open, the arrow keys and the D-pad only move the menu.
+- **Saved cars** and **My own cars** are at the bottom of Vehicle, just above Repair vehicle.
 
 *Fixed*
 - Saved cars could be missing from the list, and settings were not saved by themselves.
@@ -70,8 +71,13 @@ These are the builds VYNE is tested on. The steps are in the [install guide](#in
 - Pointing at a gun in the wheel and letting go now equips it.
 - `delveh` now also removes the vehicle you are in.
 
+*Updated on 30 December 2026, still 1.0.5.* Download it again if you got 1.0.5 before this:
+- Remove in **My own cars** did nothing. It now takes the car away.
+- Pressing Enter twice to remove something moved the marker to the top of the list. It now stays on its row.
+- Mechanics and Pay 'n' Spray also take your car while you are wanted (see above).
+
 *Linux*
-- Port 1.0.5-pengvin.1 with all of the above except the Warp part, which is for Windows.
+- Port 1.0.5-pengvin.2 with all of the above except the Warp part, which is for Windows.
 
 What changed in older versions is in the [changelog](CHANGELOG.md).
 

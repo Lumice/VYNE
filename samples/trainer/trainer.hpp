@@ -140,6 +140,7 @@ inline std::atomic<int> ready{0}, patched{0};
 inline void (*off)() = nullptr;
 inline std::atomic<bool> pns{false};
 inline void (*pnsOff)() = nullptr;
+inline std::atomic<bool> byCar{false};
 }
 namespace condhook {
 inline std::atomic<std::uint64_t> obj[4];
@@ -3620,6 +3621,14 @@ public:
 
 #include "trainer_cost.inc"
     public:
+    bool MechNearCar() {
+        if (!exists_("GET_PLAYERS_LAST_VEHICLE")) return false;
+        const Ref car = static_cast<Ref>(A::GET_PLAYERS_LAST_VEHICLE());
+        if (!Valid(car) || !A::DOES_ENTITY_EXIST(car)) return false;
+        const Vec3 a = A::GET_ENTITY_COORDS(car, true), b = A::GET_ENTITY_COORDS(ctx_.ped, true);
+        const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+        return x * x + y * y + z * z < 64.0f;
+    }
     void Tick() {
         std::uint32_t now = clock_();
         ctx_.dt = lastTick_ ? (now - lastTick_) / 1000.0f : 0.0f;
@@ -3644,6 +3653,7 @@ public:
         if (Valid(ctx_.ped) && exists_("GET_VEHICLE_PED_IS_USING")) {
             ctx_.veh = A::GET_VEHICLE_PED_IS_USING(ctx_.ped, false);
             ctx_.inVehicle = Valid(ctx_.veh);
+            if (mechhook::on.load(std::memory_order_relaxed) || mechhook::pns.load(std::memory_order_relaxed)) mechhook::byCar.store(ctx_.inVehicle || MechNearCar());
         }
         if (!Valid(ctx_.ped)) return;
         WardTabsTick();
@@ -4366,8 +4376,6 @@ public:
             pages[static_cast<int>(Category::Vehicle)]->Submenu("My own cars", *owPage_[1]).Hint("The cars the game keeps as yours, with a way to remove each one");
         }
         pages[static_cast<int>(Category::Vehicle)]->Put("Vehicle Spawner", 1);
-        pages[static_cast<int>(Category::Vehicle)]->Put("Saved cars", 2);
-        pages[static_cast<int>(Category::Vehicle)]->Put("My own cars", 3);
         for (const char* id : {"veh.repair", "veh.refuel", "veh.own"}) if (Feature* f = Find(id)) FeatureRow(*pages[static_cast<int>(Category::Vehicle)], *f);
         GunCats(menu);
         ItemPages(menu);

@@ -899,7 +899,7 @@ std::string svSure_; std::uint64_t svSureUntil_ = 0;
 bool SvSure(const std::string& what, const char* text) {
     if (svSure_ == what && GetTickCount64() < svSureUntil_) { svSure_.clear(); return true; }
     svSure_ = what; svSureUntil_ = GetTickCount64() + 5000;
-    SvSay(text, 5000);
+    flash_ = svLast_ = text, flashUntil_ = svSureUntil_; Log(std::string("trainer: saves: ") + text);
     return false;
 }
 void SvAsk(int k, const std::string& old) { svAskKind_ = k; svAskOld_ = old; SearchStart("@text:mny.svname"); }
