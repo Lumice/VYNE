@@ -290,6 +290,7 @@ FILE *vyFopen(const char *, const char *);
 // Files: a Windows path becomes a Linux one, and one outside VYNE's folder becomes "", which
 // opens nothing (compat/win32_vyne.cpp).
 std::string vyPath(const std::string &);
+std::string vyPath(const char *);  // null: no path
 std::string vyPath(const std::wstring &);
 struct vyIfstream : std::ifstream {
     vyIfstream() = default;
@@ -302,7 +303,12 @@ struct vyOfstream : std::ofstream {
     template <class P> void open(const P &p, std::ios::openmode m = std::ios::out) { std::ofstream::open(vyPath(p), m); }
 };
 // Writes `n` bytes of the title's code with the title's other threads paused (compat/hooks.cpp).
+// Refused where another mod changed them.
 bool vyPatchCode(void *at, const void *bytes, size_t n);
+// For good: switches off every hook of VYNE's and puts back the code it changed. False while a
+// thread is still inside that code: call it again in the next frame. `closing`: the game is ending
+// and PengVIn takes no more code changes, so only the hooks go off.
+bool vyStop(bool closing = false);
 // Whether `at` is in memory of the graphics card, which the processor reads very slowly. `until`
 // is set to where the answer changes. From a list of the process's mappings up to 20 s old.
 bool vyGraphicsMemory(unsigned long long at, unsigned long long *until);

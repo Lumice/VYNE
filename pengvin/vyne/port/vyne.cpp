@@ -26,6 +26,9 @@
 #include "vyne.h"
 
 extern "C" int shvi_plugin_load(const shvi_api *api);
+namespace budget {  // trainer_budget.cpp
+void Start();
+}
 
 void *g_titleBase = nullptr;
 std::uint64_t g_titleSize = 0;
@@ -400,8 +403,11 @@ int Load(void *) {
     g = core.release();
     if (const int rc = shvi_plugin_load(&g_api); rc != SHVI_OK) {
         SHVI_LOG("VYNE's menu refused to load (%d)", rc);
+        vyStop();
         return 0;
     }
+    // On Windows it starts with the library, before any check.
+    budget::Start();
     SHVI_LOG("ready: the menu starts after %d offline ticks", OnlineGuard::kArmTicks);
     return 1;
 }
@@ -409,6 +415,7 @@ int Load(void *) {
 void Unload(void *) {
     if (g)
         g->profile->RemoveTick();
+    vyStop(true);
 }
 }  // namespace
 }  // namespace shvi
@@ -432,8 +439,18 @@ static std::uint64_t g_waitsBefore = 0;
 // How deep this thread held the title's main lock when the tick began: a native that faulted may
 // have left it held, and the title would then stop.
 static int g_lockBefore = 0;
+// Online: again in each frame until no thread is left inside code VYNE changed.
+static bool StopOnline() {
+    if (!vyStop())
+        return false;
+    SHVI_LOG("online: VYNE's hooks are off and its code patches are done with, until a restart");
+    return true;
+}
 extern "C" bool vyne_tick_begin(bool player, bool extra) {
     using namespace shvi;
+    static bool undone = false;
+    if (g && g->stopped && !undone && !extra)
+        undone = StopOnline();
     if (!g || g->stopped)
         return false;
     if (!extra) {
@@ -442,6 +459,9 @@ extern "C" bool vyne_tick_begin(bool player, bool extra) {
             g->stopped = true;
             scriptUnregister(&g_pluginModule);
             overlay::FinishTickDrawList(false);
+            shvi_weapons_anywhere(0, nullptr, 0);
+            SHVI_LOG("online: VYNE stops");
+            undone = StopOnline();
             return false;
         }
         const bool open = g->ready.Update(g->profile->GameReady(), g->guard.Allowed()) && player;
@@ -500,5 +520,9 @@ extern "C" bool vyne_start(const pengvin_host_api_t *host, pengvin_mod_callbacks
     g_host = host;
     g_titleBase = reinterpret_cast<void *>(host->title_base);
     g_titleSize = host->title_image_size;
-    return vhshim_start(host, callbacks, kBuild, &g_pluginModule, &shvi::Load, &shvi::Unload);
+    if (vhshim_start(host, callbacks, kBuild, &g_pluginModule, &shvi::Load, &shvi::Unload))
+        return true;
+    g_titleBase = nullptr;
+    g_titleSize = 0;
+    return false;
 }

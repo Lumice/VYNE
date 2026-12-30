@@ -112,6 +112,10 @@ std::string vyPath(const std::string &windows) {
     return p;
 }
 
+std::string vyPath(const char *windows) {
+    return windows ? vyPath(std::string(windows)) : std::string();
+}
+
 std::string vyPath(const std::wstring &windows) {
     if (windows.empty())
         return {};
@@ -122,7 +126,7 @@ std::string vyPath(const std::wstring &windows) {
 }
 
 FILE *vyFopen(const char *path, const char *mode) {
-    const std::string p = path ? vyPath(std::string(path)) : std::string();
+    const std::string p = vyPath(path);
     return p.empty() ? nullptr : fopen(p.c_str(), mode);
 }
 
@@ -162,31 +166,31 @@ DWORD GetEnvironmentVariableA(const char *, char *out, DWORD n) {
 
 DWORD GetFileAttributesA(const char *path) {
     struct stat s {};
-    const std::string p = vyPath(std::string(path));
+    const std::string p = vyPath(path);
     if (p.empty() || stat(p.c_str(), &s))
         return INVALID_FILE_ATTRIBUTES;
     return S_ISDIR(s.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
 }
 
 BOOL CreateDirectoryA(const char *path, void *) {
-    const std::string p = vyPath(std::string(path));
+    const std::string p = vyPath(path);
     return !p.empty() && !mkdir(p.c_str(), 0755);
 }
 
 BOOL DeleteFileA(const char *path) {
-    const std::string p = vyPath(std::string(path));
+    const std::string p = vyPath(path);
     return !p.empty() && !unlink(p.c_str());
 }
 
 BOOL MoveFileExA(const char *a, const char *b, DWORD flags) {
-    const std::string from = vyPath(std::string(a)), to = vyPath(std::string(b));
+    const std::string from = vyPath(a), to = vyPath(b);
     return !from.empty() && !to.empty() &&
            !renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(),
                       (flags & MOVEFILE_REPLACE_EXISTING) ? 0 : RENAME_NOREPLACE);
 }
 
 BOOL CopyFileA(const char *a, const char *b, BOOL failIfThere) {
-    const std::string from = vyPath(std::string(a)), to = vyPath(std::string(b));
+    const std::string from = vyPath(a), to = vyPath(b);
     std::error_code e;
     return !from.empty() && !to.empty() &&
            std::filesystem::copy_file(from, to,
@@ -218,7 +222,7 @@ BOOL FindNextFileA(HANDLE h, WIN32_FIND_DATAA *fd) {
 
 // FindClose (win32.cpp) deletes its own Search: the two are one layout, glob_t and an index.
 HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *fd) {
-    const std::string p = vyPath(std::string(pattern));
+    const std::string p = vyPath(pattern);
     auto s = std::make_unique<Search>();
     if (p.empty() || glob(p.c_str(), 0, nullptr, &s->list) || !FindNextFileA(s.get(), fd))
         return INVALID_HANDLE_VALUE;
@@ -227,7 +231,7 @@ HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *fd) {
 
 // Opened for reading only: VYNE writes through stdio.
 HANDLE CreateFileA(const char *path, DWORD access, DWORD, void *, DWORD, DWORD, HANDLE) {
-    const std::string p = vyPath(std::string(path));
+    const std::string p = vyPath(path);
     if (p.empty() || (access & GENERIC_WRITE))
         return INVALID_HANDLE_VALUE;
     const int f = open(p.c_str(), O_RDONLY | O_CLOEXEC);

@@ -10,7 +10,7 @@
 //! One test: the library can be loaded only once per process.
 use pengvin_mod::{
     ABI_VERSION, EntryFn, HostApi, ModCallbacks, Utf8,
-    code::{CODE_OK, CodeApi, CodePatch},
+    code::{CODE_MISMATCH, CODE_OK, CodeApi, CodePatch},
     detours::{DetourDesc, DetoursApi, DetoursMoreApi, HOOK_OK},
     hooks::{GuardedFn, MemoryApi, MemoryExtApi, NativesApi, ScriptObserverFn},
     input::{InputApi, InputMoreApi, Pad, PadVendor},
@@ -62,6 +62,12 @@ const OTHER_MODS: [(usize, usize); 7] = [
 /// Gives an entity its reference. The stand-in player has none of what the title's own needs.
 const MAKE_REF: usize = 0x2A_6520;
 const PLAYER_PED: usize = 0xAB5_6E38;
+const PLAYER_PED_ID: u64 = 0x6471_F11F_F69D_8A77;
+/// The radio mods, Kerosene and PengVIn call this one to see whether the wheel is open.
+const WHEEL_OPEN: usize = 0x12_AC20;
+/// How much memory the title streams into, and the title's own number for it.
+const STREAM_BUDGET: usize = 0x9C3_E060;
+const OWN_BUDGET: u64 = 0x1_85C0_0000;
 const STORY_MODE: u32 = 0x5B5E_EFFE;
 /// One of the modes `kOtherContentModes` names.
 const ONLINE: u32 = 0x609A_E393;
@@ -93,6 +99,12 @@ static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static NATIVES: Mutex<BTreeMap<u64, usize>> = Mutex::new(BTreeMap::new());
 /// Targets hooked, and whether each is on.
 static HOOKS: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());
+/// The detour on [`WHEEL_OPEN`].
+static WHEEL_DETOUR: AtomicUsize = AtomicUsize::new(0);
+/// What PLAYER_PED_ID answers.
+static PED: AtomicU64 = AtomicU64::new(0);
+/// Where the title's code was written over.
+static PATCHED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static ROUTED: AtomicUsize = AtomicUsize::new(0);
 static OVERLAY_RECTS: AtomicUsize = AtomicUsize::new(0);
 static KEY: AtomicU64 = AtomicU64::new(0);
@@ -128,6 +140,10 @@ unsafe extern "C" fn natives_invoke(hash: u64, _: *const u64, _: usize, out: *mu
     *NATIVES.lock().unwrap().entry(hash).or_default() += 1;
     // SAFETY: the mod's result cells.
     unsafe { std::ptr::write_bytes(out, 0, n) };
+    if n > 0 && hash == PLAYER_PED_ID {
+        // SAFETY: as above.
+        unsafe { out.write(PED.load(SeqCst)) };
+    }
     true
 }
 extern "C" fn natives_on_script_thread() -> bool {
@@ -212,6 +228,9 @@ unsafe extern "C" fn regions_query(_: usize, addr: usize, out: *mut MemoryRegion
 extern "win64" fn original() -> u64 {
     0
 }
+extern "win64" fn wheel_is_open() -> u64 {
+    1
+}
 unsafe extern "C" fn detours_install(_: usize, desc: *const DetourDesc, handle: *mut u64) -> u32 {
     // SAFETY: the mod's own request and handle.
     unsafe {
@@ -219,8 +238,12 @@ unsafe extern "C" fn detours_install(_: usize, desc: *const DetourDesc, handle: 
         assert!(in_image(d.target, 16), "a hook outside the title at {:#x}", d.target);
         // Functions of this title are 16-byte aligned: anything else is a wrong address.
         assert_eq!(d.target % 16, 0, "a hook inside a function at {:#x}", d.target - IMAGE.load(SeqCst));
+        let wheel = d.target == IMAGE.load(SeqCst) + WHEEL_OPEN;
+        if wheel {
+            WHEEL_DETOUR.store(d.detour, SeqCst);
+        }
         if !d.out_original.is_null() {
-            d.out_original.write(original as *const () as usize);
+            d.out_original.write(if wheel { wheel_is_open } else { original } as *const () as usize);
         }
         let mut hooks = HOOKS.lock().unwrap();
         hooks.push((d.target, true));
@@ -271,6 +294,15 @@ unsafe extern "C" fn code_patch(_: usize, patches: *const CodePatch, n: usize, _
     // SAFETY: the mod's own patches.
     for p in unsafe { std::slice::from_raw_parts(patches, n) } {
         assert!(in_image(p.addr, p.len as usize), "a patch outside the title");
+        assert!(!p.expected.is_null(), "a patch that does not look at what is there");
+        // SAFETY: `len` bytes of the title, and of the mod's own buffer.
+        let same = unsafe {
+            std::slice::from_raw_parts(p.addr as *const u8, p.len as usize) == std::slice::from_raw_parts(p.expected, p.len as usize)
+        };
+        if !same {
+            return CODE_MISMATCH;
+        }
+        PATCHED.lock().unwrap().push(p.addr);
         let page = p.addr & !(PAGE - 1);
         // SAFETY: the test's own copy of the title; no other thread runs it.
         unsafe {
@@ -708,6 +740,7 @@ fn map_title(path: &str) {
         ((mode + 0x48) as *mut u32).write(STORY_MODE);
         ((image + MODE) as *mut usize).write(mode);
         ((image + PLAYER_PED) as *mut usize).write(map(0, 4 * PAGE));
+        ((image + STREAM_BUDGET) as *mut u64).write(OWN_BUDGET);
     }
 }
 
@@ -721,6 +754,16 @@ fn enter_title_thread() {
         ((teb + 0x30) as *mut usize).write(teb);
         assert_eq!(syscall(158, 0x1001, teb), 0, "arch_prctl");
     }
+}
+
+/// The title's functions, as they are now.
+fn code() -> Vec<u8> {
+    // SAFETY: the code section of `map_title`, which starts one page into the image.
+    unsafe { std::slice::from_raw_parts((IMAGE.load(SeqCst) + PAGE) as *const u8, SCRIPT_CALL + 0x200_0000) }.to_vec()
+}
+fn stream_budget() -> u64 {
+    // SAFETY: a global of the mapped title, which VYNE's thread writes whole.
+    unsafe { ((IMAGE.load(SeqCst) + STREAM_BUDGET) as *const u64).read_volatile() }
 }
 
 struct TempDir(PathBuf);
@@ -780,7 +823,10 @@ fn the_port_loads_and_its_menu_opens() {
 
     let temp = TempDir(std::env::temp_dir().join(format!("vyne-test-{}", std::process::id())));
     let data = temp.0.join(".pengvin/data/vyne");
-    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(data.join("vyne/saves/settings")).unwrap();
+    // Settings of an earlier session.
+    std::fs::write(data.join("stream-budget.txt"), "1234\r\n").unwrap();
+    std::fs::write(data.join("vyne/saves/settings/s_Auto save.txt"), "vyne 1\nt player.safearms 1 \nend\n").unwrap();
     let data_str: &'static str = Box::leak(data.to_str().unwrap().to_owned().into_boxed_str());
     let package = env!("CARGO_MANIFEST_DIR");
     let action = SigAction {
@@ -812,6 +858,13 @@ fn the_port_loads_and_its_menu_opens() {
     let mut old = mock_host_api(BUILD, data_str, package);
     old.size = std::mem::offset_of!(HostApi, register_command) as u32;
     assert!(load(&old).is_none(), "ABI v1.4 was accepted");
+
+    let before_vyne = title.as_ref().map(|_| code());
+    if title.is_some() {
+        thread::sleep(Duration::from_millis(300));
+        assert!(LOG.lock().unwrap().iter().all(|l| !l.contains("stream budget")), "a refused VYNE ran: {}", log_lines());
+        assert_eq!(stream_budget(), OWN_BUDGET, "a refused VYNE wrote to the title");
+    }
 
     let host = mock_host_api(BUILD, data_str, package);
     let loaded = load(&host);
@@ -880,6 +933,7 @@ fn the_port_loads_and_its_menu_opens() {
     ] {
         assert!(LOG.lock().unwrap().iter().any(|l| l.contains(line)), "not in the log: {line}");
     }
+    assert_eq!(stream_budget(), 1234 << 20, "the saved budget is not used");
     let before = LOG.lock().unwrap().len();
     println!("--- idle: {:?}", drawn());
     key(VK_F4, true);
@@ -905,7 +959,54 @@ fn the_port_loads_and_its_menu_opens() {
         }
     }
 
+    PED.store(1, SeqCst);
+    // "Allow weapons anywhere" is on, from the settings above, which VYNE
+    // loads 15 s after it starts. The title is told that no wheel is
+    // open, and another mod that asks still hears the truth.
+    for _ in 0..500 {
+        if WHEEL_DETOUR.load(SeqCst) != 0 {
+            break;
+        }
+        step(10);
+    }
+    let detour = WHEEL_DETOUR.load(SeqCst);
+    assert!(detour != 0, "weapons anywhere is not on: {}", log_lines());
+    assert!(HOOKS.lock().unwrap().contains(&(IMAGE.load(SeqCst) + WHEEL_OPEN, true)), "the hook is off");
+    // SAFETY: the port's Win64 detour, which takes nothing.
+    let from_a_mod = unsafe { std::mem::transmute::<usize, extern "win64" fn() -> u8>(detour) }();
+    assert_eq!(from_a_mod, 1, "another mod does not see that the wheel is open");
+    // sub rsp, 28h; call rcx; add rsp, 28h; ret
+    let call = [0x48, 0x83, 0xEC, 0x28, 0xFF, 0xD1, 0x48, 0x83, 0xC4, 0x28, 0xC3];
+    let page = (IMAGE.load(SeqCst) + PAGE) as *mut u8;
+    // SAFETY: the test's own copy of the title; the bytes are put back before anything runs them.
+    let from_the_title = unsafe {
+        let was = std::slice::from_raw_parts(page, call.len()).to_vec();
+        assert_eq!(mprotect(page.cast(), PAGE, PROT_READ | PROT_WRITE), 0);
+        std::ptr::copy_nonoverlapping(call.as_ptr(), page, call.len());
+        assert_eq!(mprotect(page.cast(), PAGE, PROT_READ | PROT_EXEC), 0);
+        let r = std::mem::transmute::<*mut u8, extern "win64" fn(usize) -> u8>(page)(detour);
+        assert_eq!(mprotect(page.cast(), PAGE, PROT_READ | PROT_WRITE), 0);
+        std::ptr::copy_nonoverlapping(was.as_ptr(), page, was.len());
+        assert_eq!(mprotect(page.cast(), PAGE, PROT_READ | PROT_EXEC), 0);
+        r
+    };
+    assert_eq!(from_the_title, 0, "the title does not get VYNE's answer");
+
     // An online session stops VYNE until the title restarts.
+    let ours = before_vyne.unwrap();
+    println!("--- the title's code was changed at {:x?}", PATCHED.lock().unwrap());
+    assert!(!PATCHED.lock().unwrap().is_empty() && code() != ours, "nothing to put back: the test proves nothing");
+    // Another mod's hook over one of VYNE's changes, which VYNE must leave.
+    let theirs = PATCHED.lock().unwrap()[0];
+    let jump = [0xE9, 0x11, 0x22, 0x33, 0x44];
+    let at = theirs - IMAGE.load(SeqCst) - PAGE;
+    // SAFETY: the test's own copy of the title; nothing runs this code.
+    unsafe {
+        let page = (theirs & !(PAGE - 1)) as *mut c_void;
+        assert_eq!(mprotect(page, 2 * PAGE, PROT_READ | PROT_WRITE), 0);
+        std::ptr::copy_nonoverlapping(jump.as_ptr(), theirs as *mut u8, jump.len());
+        assert_eq!(mprotect(page, 2 * PAGE, PROT_READ | PROT_EXEC), 0);
+    }
     // SAFETY: the mode object of `map_title`.
     let mode = unsafe { ((IMAGE.load(SeqCst) + MODE) as *const usize).read() };
     // SAFETY: as above.
@@ -913,6 +1014,14 @@ fn the_port_loads_and_its_menu_opens() {
     step(1);
     NATIVES.lock().unwrap().clear();
     assert_eq!(drawn(), (0, Vec::new()), "the menu stayed on the screen online");
+    let on: Vec<_> = HOOKS.lock().unwrap().iter().filter(|h| h.1).map(|h| h.0).collect();
+    assert!(on.is_empty(), "hooks still on online: {on:x?}");
+    let now = code();
+    assert_eq!(now[at..at + 5], jump, "VYNE wrote over another mod's hook");
+    let left: Vec<_> = (0..now.len()).filter(|&i| now[i] != ours[i] && !(at..at + 32).contains(&i)).take(8).collect();
+    assert!(left.is_empty(), "the title's code is still changed online at {left:x?}");
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(stream_budget(), OWN_BUDGET, "the title did not get its own budget back online");
     // SAFETY: as above.
     unsafe { ((mode + 0x48) as *mut u32).write(STORY_MODE) };
     step(60);

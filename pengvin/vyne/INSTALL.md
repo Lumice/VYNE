@@ -52,6 +52,8 @@ Close the PengVIn launcher and open it again afterwards.
 
 To update, open **Browse** again: VYNE shows when a newer version is there.
 
+If you installed VYNE with the script or with the link above, and want the one from the community catalog instead, remove VYNE first (**Installed** tab, or the script with `--uninstall`). The launcher does not replace a mod that came from somewhere else. Your settings stay.
+
 ### If something goes wrong
 
 | What you see | What to do |
@@ -79,8 +81,9 @@ These need Windows or an online service. Their rows are still in the menu and do
 
 - downloads
 - the in-menu web browser and TV
+- everything that needs the title's save folder, which PengVIn does not show to mods: starting, replaying or skipping missions from the list, skipping the mission you are in from there, "Skip the story up to...", chapters, kept saves, "Own every clothing item for good", and starting an encounter by force. They change nothing in your story; most say that the saves could not be copied or found. An encounter then only starts if the title itself starts it.
 - pasting from the clipboard, and graphics card temperatures
-- "Take pictures of the menu" and the `pictures` command
+- "Take pictures of the menu", the `pictures` command and the lighting report (F9)
 - the menu's own fonts: text is in PengVIn's font, and letters it does not have (Cyrillic, Chinese) show as `?`
 
 The banner and vehicle pictures are only in VYNE's Windows release, not in its source. To see them, copy that release's `vyne` folder (with `banners` and `vehicles`) into `.pengvin/data/vyne/` in the mods folder.
@@ -88,6 +91,8 @@ The banner and vehicle pictures are only in VYNE's Windows release, not in its s
 ## Compatibility
 
 Only for title version 1.0.2.1, on PengVIn 0.3.2 or newer (mod ABI 1.6). It needs no other mod: the part of ScriptHook VI that VYNE uses is built in. Settings, saved positions and hotkeys are kept in `.pengvin/data/vyne/`, and VYNE opens no file outside that folder.
+
+When a session goes online, VYNE stops until the title restarts: its menu closes, its hooks are switched off, so the title's own functions run again, and its patches to the title's code are undone. What you had already changed by then stays, such as weather, money or spawned vehicles, and so does a change to a title script that is in use at that moment (a mechanic opened with VYNE, or a mission being skipped).
 
 ## Building
 

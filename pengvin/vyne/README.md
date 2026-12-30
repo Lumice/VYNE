@@ -10,7 +10,6 @@ A story mode trainer. Every feature is in [the docs](https://git.gtahub.st/Anh/V
 | Switch tabs | Page Up / Page Down | LB / RB |
 | Quick bar (type a command) | F5 | |
 | Preview browser | F6 | |
-| Lighting report | F9 | |
 | Favourite / hotkey for the marked row | Insert / Home | LT + X / LT + Y |
 
 Change them in the menu's **Settings > Hotkeys**.
@@ -25,7 +24,7 @@ Change them in the menu's **Settings > Hotkeys**.
 6. **Vehicles:** spawn any vehicle, open the mechanic anywhere and save your cars
 7. **Teleport:** waypoint, landmarks, over 1,200 interiors and hidden maps
 8. **Player powers:** invincibility, super run, super jump and fly mode
-9. **Story tools:** replay or skip missions, load chapters and start encounters
+9. **Story tools:** go to encounters and hidden story places (starting, replaying or skipping missions from the list is not in this port)
 10. **World control:** weather, time, sea level, traffic and crowds
 
 Made by [Anh](https://git.gtahub.st/Anh/VYNE). GPL-3.0. Installing and building: [INSTALL.md](https://git.gtahub.st/Anh/VYNE/src/branch/main/pengvin/vyne/INSTALL.md).
