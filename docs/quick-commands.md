@@ -43,7 +43,14 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 | `fly [on/off]` | Fly mode, through everything | `noclip`, `clip`, `flymode` |
 | `flyspeed <1-300>` | How fast fly mode goes |  |
 | `superman [on/off]` | Fly like Superman |  |
-| `freecam [on/off]` | Free camera | `camera` |
+| `freecam` | The game's Photo Studio as a free camera, once more = close | `camera`, `photo`, `studio` |
+| `freecam2 [on/off]` | Free camera, the game keeps running | `flycam`, `drone` |
+| `freezestudio [on/off]` | Off = the world keeps running in the Photo Studio | `studiofreeze` |
+| `freezecam [on/off]` | Time stands still while Freecam2 is on | `camfreeze` |
+| `hidehud [on/off]` | No HUD on the screen | `hud`, `nohud` |
+| `freezekarma [on/off]` | The criminal profile stays as it is | `karma`, `lockkarma`, `freezeprofile` |
+| `giveitem <item> <how many>` | Everything in Items + Money: adrenaline 50, propane tank, cash 5000 | `giveitems`, `additem`, `getitem` |
+| `remove <weapon, throwable or item> <how many>` | Take it away. No number = all of it | `removeitem`, `removeweapon`, `removegun`, `takeaway` |
 | `launch` | Throw yourself up in the air |  |
 | `suicide` | Kill yourself | `die`, `killme` |
 | `money <amount>` | Give yourself cash | `cash`, `givemoney` |
@@ -74,7 +81,7 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 
 | Command | What it does | Also works |
 |---|---|---|
-| `give <weapon or type>` | Give a gun or item by name, or a whole type: pistol, revolver, smg, assault, rifle, shotgun, sniper, mg, launcher, special, throwable, knife, melee, ammo | `gun`, `weapon` |
+| `give <weapon or type> <how many>` | Give a gun or item by name, or a whole type: pistol, revolver, smg, assault, rifle, shotgun, sniper, mg, launcher, special, throwable, knife, melee, ammo | `gun`, `weapon` |
 | `gunshop` | The real gun shop right here | `modify`, `gunmods`, `weaponshop` |
 | `giveall` | Every weapon there is | `allguns`, `allweapons` |
 | `ammo` | Fill up the gun in your hand | `refill` |
@@ -90,6 +97,7 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 | `saveloadout [name]` | Save the weapons you carry | `saveguns` |
 | `removeguns` | Delete every weapon you own (asks once) | `removeall`, `clearguns` |
 | `removestored` | Delete the stored weapons (asks once) | `clearstored` |
+| `ownguns [on/off]` | Every gun you have becomes your own | `keepguns` |
 
 ## Teleport commands
 
@@ -107,7 +115,12 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 | `settime <time>` | Set the clock: 12:00pm, 6pm, 18:30, noon or midnight | `time` |
 | `freezetime [on/off]` | The clock stands still | `stoptime` |
 | `gamespeed <0.05-4>` | Game speed: 1 = normal, 2 = twice as fast | `slowmo`, `timescale` |
-| `weather <type>` | Change the weather: sunny, overcast, fog, thunderstorm or hurricane | `setweather` |
+| `weather <type>` | Change the weather: sunny, clear, rain, thick fog, thunderstorm, hurricane and more | `setweather` |
+| `fog <0-100>` | 0 = clear, 40 = foggy, -5 = the game's own | `foggy` |
+| `rain <0-100>` | 0 = no rain, 100 = pouring, -5 = the game's own | `raining` |
+| `wind <0-200>` | In km/h, -5 = the game's own | `windspeed` |
+| `lightning` | A strike in front of you | `strike`, `thunderbolt` |
+| `normalweather` | All weather back to the game's own | `resetweather`, `clearsky` |
 | `sealevel <-500 to 100>` | Raise or lower the sea in metres, 0 = normal | `sea`, `flood`, `waterlevel`, `tsunami` |
 | `normalsea` | The sea back to normal | `drysea`, `unflood` |
 

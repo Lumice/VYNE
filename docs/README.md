@@ -2,11 +2,11 @@
 
 <p align="center"><img src="images/home.png" alt="The VYNE main menu" width="380"></p>
 
-Every feature in VYNE 1.0.3, one page for each category in the menu. For installing and the keys see the [README](../README.md).
+Every feature in VYNE 1.0.4, one page for each category in the menu. For installing and the keys see the [README](../README.md).
 
 | Page | What is in it |
 |---|---|
-| [Quick commands](quick-commands.md) | All 88 commands you can type in the quick bar |
+| [Quick commands](quick-commands.md) | All 101 commands you can type in the quick bar |
 | [Favourites](favourites.md) | Your own page at the top of the menu |
 | [Player](player.md) | Health, stats, avatar editor, characters, animations, items and wanted level |
 | [Vehicle](vehicle.md) | Driving, tuning, customizing, vehicle spawner and saved cars |
@@ -14,10 +14,10 @@ Every feature in VYNE 1.0.3, one page for each category in the menu. For install
 | [Teleport](teleport.md) | Waypoint, places, interiors and hidden maps |
 | [Spawn](spawn.md) | Vehicles, people, animals, story characters and objects |
 | [World](world.md) | Traffic, people, chaos and particles |
-| [Weather](weather.md) | Weather, wind and sea level |
+| [Weather](weather.md) | Weather, rain, fog, clouds, wind and sea level |
 | [Time](time.md) | Clock, and day and night speed |
 | [Story](story.md) | Missions, chapters, encounters, story tools and collectibles |
-| [Misc](misc.md) | Powers, overlay, ESP and screen effects |
+| [Misc](misc.md) | Powers, free cameras, overlay, ESP, screen effects and addons |
 | [Settings](settings.md) | Hotkeys, saving and turning everything off |
 | [Appearance](appearance.md) | The look, glow and place of the menu |
 

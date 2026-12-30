@@ -2,7 +2,7 @@
 
 <p align="center"><img src="images/misc.png" alt="The Misc page in VYNE" width="380"></p>
 
-**On this page:** [Powers](#powers) · [Overlay](#overlay) · [ESP and crosshair](#esp-and-crosshair) · [Screen and sound](#screen-and-sound) · [Shader debug](#shader-debug) · [Logging](#logging)
+**On this page:** [Powers](#powers) · [Free camera](#free-camera) · [Overlay](#overlay) · [ESP and crosshair](#esp-and-crosshair) · [Screen and sound](#screen-and-sound) · [Shader debug](#shader-debug) · [Logging](#logging) · [Addons](#addons)
 
 ## Powers
 
@@ -11,6 +11,31 @@
 - **Magnet**: pulls cars to you
 - **Open a parachute**: while falling
 - **Drunk mode**: Off, Tipsy, Drunk, Very drunk
+
+## Free camera
+
+- **Free camera**: the game's own Photo Studio, with no limit on how far you can go. **H** shows or hides its menu, **N** switches between its menu and the camera, **T** freezes or runs time
+- **Freeze time in the Photo Studio**: off = the world keeps running
+- **Freecam2**: a free camera while the game keeps running
+- **Freeze time in Freecam2**
+- **Hide the HUD**
+- **Hide my character in Freecam2**
+- **Camera speed**: in metres a second (1 to 120)
+- **Camera mouse speed**: 0.2 to 3
+- **Camera zoom**: 50 = normal (10 to 110)
+- **Camera tilt**: in degrees (-90 to 90)
+- **Bring me to Freecam2**: puts your character where the camera is
+
+| Freecam2 | Keyboard and mouse | Controller |
+|---|---|---|
+| Move and look | W A S D and the mouse | Both sticks |
+| Up / down | Space / Ctrl | RB / LB |
+| Fast / slow | Shift / Alt | RT / LT |
+| Tilt | Q / E | D-pad left / right |
+| Speed | Mouse wheel | D-pad up / down |
+| Freeze time | T | X |
+| Hide the HUD | H | Y |
+| Leave | Switch it off in the menu | B |
 
 ## Overlay
 
@@ -53,6 +78,13 @@
 - **Log current character**
 - **Log a read-only probe of the player**
 - **Log entity counts**
+
+## Addons
+
+Other mods next to VYNE: what is there, what runs, and a switch for each. Windows only.
+
+- **Open the addons folder**: put `.asi` files in here and VYNE starts them with the game. Files made for VISE go in VISE's own folder
+- It also lists the plugins and scripts of VISE, and `.asi` files next to the game
 
 ---
 

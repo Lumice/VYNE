@@ -49,6 +49,8 @@
 - **Carry unlimited guns**: no one-per-slot limit
 - **Swap guns on the weapon wheel**: hold Tab / LB. The empty slot puts your long gun away
 - **Keep weapons when changing character**
+- **Keep your guns**: every gun you have becomes your own
+- **Remove weapons and throwables**: everything you have, one row each. Enter takes it away
 - **Remove ALL my guns**: stash & loadout too
 - **Remove my STORED guns**: the ones on me stay
 

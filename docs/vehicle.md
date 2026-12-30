@@ -8,11 +8,16 @@
 
 The first row: opens the game's own mechanic screen right where you are, with everything free. What VYNE adds to it is under [Tuning](#tuning).
 
+The two rows under it:
+
+- **Repair vehicle**
+- **Make this car your own**
+
 ## Vehicle Spawner
 
 - **Search**: type a name and the list follows. Enter spawns the car
-- **Kind**: all, cars, motorcycles, boats, planes, helicopters, cycles, other
-- **Type**: 17 classes such as super, sports, muscle and SUVs
+- **All vehicles**: everything in one list
+- **A page for each type**: super, sports, muscle, SUVs, motorcycles, boats, planes and the rest
 - **Standouts**: a page with the game's standout cars, with their own parts and paint. They have a gold star and the word Standout behind the name
 - **Car card**: the game's own stats of the marked vehicle
 
@@ -90,7 +95,7 @@ The first row: opens the game's own mechanic screen right where you are, with ev
 - **Bulletproof tyres**
 - **Indestructible**
 - **No contact**: pass through cars
-- **Repair**
+- **Repair vehicle**
 - **Auto repair**
 - **No visual damage**
 - **Wheels cannot break**
@@ -100,7 +105,7 @@ The first row: opens the game's own mechanic screen right where you are, with ev
 - **Spawn inside the vehicle**
 - **Spawn without a tracker**
 - **Delete my previous spawned vehicle**
-- **Repair**
+- **Repair vehicle**
 - **Remove tracker**
 - **Auto Remove Tracker**
 - **Eject nearest driver**
@@ -198,8 +203,21 @@ The first row: opens the game's own mechanic screen right where you are, with ev
 - **Every mechanic sells every part**: exclusive parts too
 - **Mechanic: also parts the game switched off**: may be unfinished
 - **Mechanic: get unstuck**: ends the shop visit
+- **Mechanic menu: lamps only where it is dark**
+- **Mechanic menu brightness**: 0 = normal (-3 to 3)
 
 The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyres, tyre style, suspension, camber, wheel spacing, sizes and liveries, on cars and bikes, all free. The first tab, **Custom**, has a **Max Out Vehicle** button. The car stays still while you try engines, and the camera stays on the wheels while you change them.
+
+**Parts from other cars:** the **Custom** tab also has parts from other vehicles, moved to fit the car you are in. Press a part to put it on and press it again to take it off. **Remove** takes off the one you put on in that category.
+
+| Part of the car | Categories |
+|---|---|
+| Body | Front and rear bumpers, bonnets, boots, spoilers, splitters, canards, diffusers, side skirts, left and right wings, grilles, mirrors, badges |
+| Roof | Roofs, roof scoops, roof attachments, roof accessories, roof lights |
+| Performance | Exhausts, intakes, turbos, drag chutes, wheelie bars |
+| Off-road | Bullbars, skidplates, step plates, towing, truck beds and their accessories |
+| Inside | Seats, roll cages, interiors, interior accessories |
+| Weapons | Turrets, guns and rockets |
 
 ### More
 

@@ -36,6 +36,7 @@
 
 ## Player Stats
 
+- **Freeze karma**: the criminal profile stays as it is
 - **Criminal profile swapper: Jason**: 1/4 Psycho, 2/4 Violent, 3/4 Hardened, 4/4 Professional, Irredeemable (stage: the row below)
 - **Criminal profile swapper: Lucia**: 1/4 Psycho, 2/4 Violent, 3/4 Hardened, 4/4 Professional, Irredeemable (stage: the row below)
 - **Irredeemable stage**: 1 warning ... 2 irredeemable ... 5 (1 to 5)
@@ -61,8 +62,8 @@
 ## No Restrictions
 
 - **Allow stealing cars near safehouses**: unlocks cars within 15 m
-- **Allow weapons anywhere**: safehouses, before the story gives them
-- **Shoot anyone**: story characters and allies too; only you stay safe
+- **Allow weapons anywhere**: safehouses, before the story gives them. Bombs can be set off there and inside buildings too
+- **Shoot anyone**: story characters, mission people and allies too; only you stay safe
 
 ## Avatar Editor
 
@@ -106,6 +107,7 @@
 
 Every one of these is its own slider.
 
+- **Saved body shapes**: save how the sliders are now, and switch back to it with one press
 - **Whole body**: body fat, muscle
 - **Chest**: breast size, breast height, breasts apart, breast roundness, cleavage, chest height, chest fat, chest muscle
 - **Arms and shoulders**: shoulders fat, shoulders muscle, upper arms fat, upper arms muscle, biceps, triceps, forearms fat, forearms muscle
@@ -136,6 +138,7 @@ Every one of these is its own slider.
 - **Play as**: the story characters and other named people
 - **Become a ped**: pick any character or animal from the list
 - **Animals can attack**: attack button
+- **Animals can hold and fire guns**
 - **Accuracy**: 0 to 100
 - **Possessed**: you, as you look now
 - **Possessed: the ritual's screen effect**
@@ -159,7 +162,8 @@ Every one of these is its own slider.
 
 - **Walk style**: up to 40 styles (0 to 40)
 - **Drunk walk**: stagger side to side while walking
-- **Super punch**: bare hands: punches launch people and cars
+- **Super attack**: what your punch, slap or kick hits flies away
+- **Super throw**: weapons, people, bottles: what you throw flies far
 - **Fall over**: ragdoll
 - **No hit reactions**: no flinching or stumbling when hit
 - **Stealth shield**: cameras and witnesses do not report you
@@ -175,6 +179,7 @@ Every one of these is its own slider.
 Everything you can carry, by kind. **Left / Right** on a row picks how many, up to 9999, and **Enter** gives it to you. A row says how many you already have, like "Have x5".
 
 - **Search all items**: type a name and the list follows
+- **Remove items**: everything you have, one row each. Enter takes it away, Left and Right set how many
 - **Remove Current Item**: takes away what you are holding
 - **Eat or drink it**: a bite or a sip of what is in your hand. In the game: click, or R2 on a controller
 - **Remove stash bag**: takes the stash bag off you, with everything in it. It asks first when something is in it
@@ -207,7 +212,7 @@ The game's own items, such as propane tanks, briefcases, bags and snacks, put in
 | Health & Boosts | Health kits, adrenaline, smokes and boosts |
 | Tools & Lures | Lockpicks, jammers, the parachute and fishing lures |
 | Contraband & Cash | Bags of cash, marked bills, gold and drugs. They come in a stash bag |
-| Hunting & Wildlife | Hunted animals to sell: ruined, good or pristine. They go into the vehicle |
+| Hunting & Wildlife | Dead animals: carry one in your hands, or put them in the last vehicle you drove |
 | Supplies & Salvage | Propane, car batteries, paint, fuel and stash bags. They go into the vehicle |
 | Hidden & Unused | In the game's files without a name of their own. They may do nothing |
 | Ammo & Throwables | Ammo packs for every kind of gun, grenades, molotovs and things to throw |

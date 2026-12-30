@@ -1,4 +1,4 @@
-# VYNE v1.0.3
+# VYNE v1.0.4
 
 <p align="center">
   <img src="docs/images/menu.png" alt="VYNE, the story mode toolkit: Main menu, Player, Vehicle, Weapons, Teleport, World and Weather" width="100%">
@@ -38,24 +38,35 @@ These are the builds VYNE is tested on. The steps are in the [install guide](#in
 
 **[Every feature is listed in the docs](docs/README.md)**, one page for each category, with all the quick commands.
 
-## New in 1.0.3
+## New in 1.0.4
 
 *New*
-- **Parts from uniques** (Weapons > Gun Editor): put single parts of a unique gun on your own gun of the same kind, for example only its magazine.
+- **Mechanic, parts from other cars** (Custom tab): put parts from other vehicles on yours, with car weapons, turrets and protection. They are moved to fit your car. Press the same part again to take it off, or use Remove.
+- **Free camera** (Misc): the game's own Photo Studio without its limits. H shows its buttons and T freezes time. **Freecam2** keeps the game running, with a speed you set with the mouse wheel or the D-pad.
+- **Hide the HUD** (Misc).
+- **Weather sliders**: fog, rain, clouds, wind, lightning and more.
+- **Vehicle Spawner by type**, with English names, and **Repair vehicle** and **Make this car your own** in Vehicle.
+- **Freeze karma** (Player Stats) keeps the criminal profile as it is.
+- **Keep your guns**: every gun you have becomes your own.
+- **Animals can hold and fire guns.** Dead animals can be carried and put in your last vehicle.
+- **Super attack** and **Super throw**.
+- **Saved body shapes**, and body sliders with bigger limits.
+- **Addons** (Misc): shows the other `.asi` mods and VISE scripts it finds, with a switch for each. Windows only.
+- 13 new quick commands, such as `giveitem`, `remove`, `freecam2`, `hidehud`, `fog` and `rain`. All of them are in the [docs](docs/quick-commands.md).
 
 *Changed*
-- **Save everything automatically** is on from the start. You can turn it off in Settings.
+- While you type in the menu or the quick bar, no key does anything in the game.
+- The mechanic has lamps only where it is dark, and a brightness slider.
+- Allow weapons anywhere also covers bombs inside buildings and safe areas, and Shoot anyone covers story and mission people.
 
 *Fixed*
-- Gun shop: the unique or parts you pick stay on when you go back to the list and when you leave the shop.
-- Gun shop: every part in a bundle is now unlocked, so all bundles should be for sale. If one still isn't, please send `shvi.log` from the VYNE folder.
-- Save & Load shows what it last saved or loaded.
-- Swapping guns on the weapon wheel answers faster, and the normal wheel comes up if the swap page does not.
+- God mode could stay on after you switched it off.
+- Turning into other characters again and again could crash the game.
+- Gun shop: default look, wraps, unique stats, and bundles that could not be picked.
+- Skipping the mission you are in now copies your saves first, and is not done if that fails.
 
 *Linux*
-- VYNE now runs on Linux with PengVIn. See [Linux](#linux) in the install guide.
-- `VYNE-Release.zip` is now for Windows and Linux. On Linux, run `LINUX-ONLY.sh` in it. Nothing has to be built on most systems.
-- The wardrobe, gun shop and mechanic should now open when another mod, such as Wasted Extender or Villain Wear, changes the same parts of the game. Before, the mechanic said "NOT READY".
+- Port 1.0.4-pengvin.1 with all of the above except the Addons page. Thanks to Joshuu for the review fixes in 1.0.3-pengvin.2.
 
 What changed in older versions is in the [changelog](CHANGELOG.md).
 

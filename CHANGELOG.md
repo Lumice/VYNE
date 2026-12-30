@@ -1,8 +1,6 @@
 # Changelog
 
-## Next
-
-In the source now. Not in the download yet.
+## 1.0.4
 
 *New*
 - **Mechanic, parts from other cars** (Custom tab): put parts from other vehicles on yours, with car weapons, turrets and protection. They are moved to fit your car. Press the same part again to take it off, or use Remove.
@@ -16,7 +14,7 @@ In the source now. Not in the download yet.
 - **Super attack** and **Super throw**.
 - **Saved body shapes**, and body sliders with bigger limits.
 - **Addons** (Misc): shows the other `.asi` mods and VISE scripts it finds, with a switch for each. Windows only.
-- New commands: `giveitem` and `remove`.
+- 13 new quick commands, such as `giveitem`, `remove`, `freecam2`, `hidehud`, `fog` and `rain`. All of them are in the [docs](docs/quick-commands.md).
 
 *Changed*
 - While you type in the menu or the quick bar, no key does anything in the game.
@@ -30,7 +28,7 @@ In the source now. Not in the download yet.
 - Skipping the mission you are in now copies your saves first, and is not done if that fails.
 
 *Linux*
-- Port 1.0.3-pengvin.3 with all of the above except the Addons page. Thanks to Joshuu for the review fixes in 1.0.3-pengvin.2.
+- Port 1.0.4-pengvin.1 with all of the above except the Addons page. Thanks to Joshuu for the review fixes in 1.0.3-pengvin.2.
 
 ## 1.0.3
 
