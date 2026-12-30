@@ -138,10 +138,12 @@ int MechSlotsSeh(unsigned char* base, unsigned ent, MechSlotArr* out) {
         return static_cast<int>(n);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
+void ForSlots(unsigned ent, MechSlotArr* out);
 void __fastcall MechSlotsHook(unsigned ent, MechSlotArr* out) {
     const auto from = reinterpret_cast<unsigned char*>(_ReturnAddress());
     g_mechSlotsOrig(ent, out);
     if (!out || !wardtabs::MechOpened() || from < g_mechSizeBase + 0x04AAFF30u || from > g_mechSizeBase + 0x04AB0098u) return;
+    ForSlots(ent, out);
     const int n = MechSlotsSeh(g_mechSizeBase, ent, out);
     static std::atomic<int> told{0};
     if (n && told.fetch_add(1) < 10) {
@@ -152,11 +154,14 @@ void __fastcall MechSlotsHook(unsigned ent, MechSlotArr* out) {
 }
 unsigned (__fastcall* g_mechCatOrig)(unsigned) = nullptr;
 #include "trainer_mechmax.inc"
+void MechAsked(unsigned slot);
+#include "trainer_mechforeign.inc"
 void __fastcall MechListHook(unsigned ent, unsigned slot, const void* shops, MechArr* out) {
     g_mechListOrig(ent, slot, shops, out);
     if (wardtabs::MechOpened()) g_mechEnt.store(ent, std::memory_order_relaxed);
-    if (out && slot == kMaxSlot && wardtabs::MechOpened() && g_mechCatOrig) MechMaxGather(ent, out);
-    if (!out || !wardtabs::MechTabSlot(slot)) return;
+    if (out && slot == kMaxSlot && !g_forSkip && ForVisit() && g_mechCatOrig) MechMaxGather(ent, out);
+    if (!out) return;
+    if (!wardtabs::MechTabSlot(slot)) { ForGather(ent, slot, out); return; }
     const int n = MechUnsoldSeh(g_mechSizeBase, ent, slot, out);
     if (n > 0 && g_mechBikeSlots.load(std::memory_order_relaxed)) {
         static std::atomic<int> told{0};
@@ -170,6 +175,7 @@ void __fastcall MechListHook(unsigned ent, unsigned slot, const void* shops, Mec
         static std::atomic<int> said{0};
         if (!said.exchange(1)) shvi::api()->log("trainer: mechanic sizes: the car's own list could not be read");
     }
+    ForGather(ent, slot, out);
 }
 unsigned __fastcall MechCatHook(unsigned item) {
     const unsigned r = g_mechCatOrig(item);
@@ -228,7 +234,7 @@ unsigned MechPartSlotSeh(unsigned part) {
     __try {
         const void* tbl = *reinterpret_cast<void**>(g_mechSizeBase + 0x0AB83EB8u);
         const auto* it = tbl ? static_cast<const unsigned char*>(reinterpret_cast<void* (__fastcall*)(const void*, unsigned)>(g_mechSizeBase + 0x01A1FCE0u)(tbl, part)) : nullptr;
-        return it ? *reinterpret_cast<const unsigned*>(it + 0x24) : 0;
+        return it && it[0x19] == 1 ? *reinterpret_cast<const unsigned*>(*reinterpret_cast<const unsigned char* const*>(it + 0x10) + 0xC) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 bool MechRearTab(std::string& why) {
@@ -249,16 +255,32 @@ bool MechRearTab(std::string& why) {
     why += fit ? " (rear part tried on)" : "";
     return fit || (rear && n <= 3);
 }
+std::atomic<unsigned> g_mechGone{0}, g_mechBack{0};
+std::atomic<unsigned> g_mechLook{0};
+std::atomic<unsigned long long> g_mechLookAt{0};
+void MechLook(unsigned item) { g_mechLook.store(item), g_mechLookAt.store(GetTickCount64()); }
 void __fastcall MechAddHook(void* veh, unsigned item) {
+    if (const unsigned gone = g_mechGone.load(std::memory_order_relaxed); gone && wardhook::menuUp.load(std::memory_order_relaxed)) {
+        if (item == gone) {
+            const unsigned back = g_mechBack.load();
+            MechFitLog("taken off, stays off", item);
+            MechLook(back);
+            if (back) g_mechAddOrig(veh, back);
+            return;
+        }
+        if (MechPartSlotSeh(item) == MechPartSlotSeh(gone)) g_mechGone.store(0);
+    }
     if (MechIsMax(item) && wardhook::menuUp.load(std::memory_order_relaxed)) {
         const unsigned was = GetTickCount64() - g_maxDropAt.load() < 200 ? g_maxDropped.load() : 0;
         g_maxInstead.store(was);
         MechFitLog("max out button looked at, plate stays", was);
+        MechLook(was);
         if (was) g_mechAddOrig(veh, was);
         return;
     }
     MechFitLog("put on part", item);
     if (wardhook::menuUp.load(std::memory_order_relaxed) && wardtabs::MechRearSlot(MechPartSlotSeh(item))) g_mechRearFit.store(GetTickCount64());
+    MechLook(item);
     g_mechAddOrig(veh, item);
 }
 void __fastcall MechDropHook(void* veh, unsigned slot) {
@@ -267,6 +289,7 @@ void __fastcall MechDropHook(void* veh, unsigned slot) {
         if (!slot) return;
     }
     if (MechPartSlotSeh(slot) == kMaxSlot) g_maxDropped.store(slot), g_maxDropAt.store(GetTickCount64());
+    if (g_mechLook.load() == slot) MechLook(0);
     MechFitLog("clear slot", slot), g_mechDropOrig(veh, slot);
 }
 long long (__fastcall* g_mechBuyChkOrig)(unsigned, void*) = nullptr;
@@ -290,7 +313,7 @@ int MechReqItems(unsigned char* it, unsigned n, int depth) {
     int k = 0;
     for (unsigned i = 0; i < n; ++i, it += 0x68) {
         unsigned& id = *reinterpret_cast<unsigned*>(it);
-        if (const MechSynId* s = MechSynGet(id)) { if (MechIsMax(s->part)) MechMaxAsked(); id = s->donor, ++k; }
+        if (const MechSynId* s = MechSynGet(id)) { if (MechIsMax(s->part)) MechMaxAsked(s->part); id = s->donor, ++k; }
         k += MechReqItems(*reinterpret_cast<unsigned char**>(it + 0x48), *reinterpret_cast<unsigned*>(it + 0x44), depth + 1);
     }
     return k;
@@ -300,7 +323,7 @@ int MechReqSwapSeh(unsigned char* r) {
         if (!r || *reinterpret_cast<unsigned char**>(r) != g_mechSizeBase + 0x0655D0F0u) return 0;
         int k = 0;
         unsigned& id = *reinterpret_cast<unsigned*>(r + 0x18);
-        if (const MechSynId* s = MechSynGet(id)) { if (MechIsMax(s->part)) MechMaxAsked(); id = s->donor, ++k; }
+        if (const MechSynId* s = MechSynGet(id)) { if (MechIsMax(s->part)) MechMaxAsked(s->part); id = s->donor, ++k; }
         const unsigned n = *reinterpret_cast<unsigned*>(r + 0x1BC);
         unsigned char* g = *reinterpret_cast<unsigned char**>(r + 0x1C0);
         for (unsigned i = 0; g && n <= 64 && i < n; ++i, g += 0x20) k += MechReqItems(*reinterpret_cast<unsigned char**>(g + 0x18), *reinterpret_cast<unsigned*>(g + 0x14), 0);
@@ -400,6 +423,7 @@ long long __fastcall MechBuyHook(unsigned inv, void** thing) {
     if (thing) vicat::SnapRead(&o, reinterpret_cast<unsigned long long>(thing), 8);
     const long long r = g_mechBuyOrig(inv, thing);
     MechBuyLog("taken", o, r);
+    if (!r && wardhook::menuUp.load(std::memory_order_relaxed) && ForVisit()) MechKeepRead(g_mechEnt.load(std::memory_order_relaxed), false);
     return r;
 }
 long long (__fastcall* g_mechQtyGuid)(unsigned, void*, unsigned) = nullptr;
@@ -462,6 +486,7 @@ void MechSizeInstall(unsigned char* base, unsigned long long size) {
     same = same && MechCatBase();
     if (same) {
         wardhook::mechCash = &MechCashNow;
+        wardhook::mechBtnTitles = &MechBtnTitles;
         g_mechSizeBase = base;
         for (const H& h : hs) ok += MH_CreateHook(base + h.rva, h.fn, h.orig) == MH_OK && vyhook::On(base + h.rva) == MH_OK;
     }

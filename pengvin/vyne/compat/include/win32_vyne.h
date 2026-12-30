@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Win32 names VYNE uses beyond those Kerosene's compat/include/windows.h stands in for.
 // Included at the end of windows.h. Implemented in compat/win32_vyne.cpp.
+#include <sched.h>
+#include <pthread.h>
 #include <atomic>
 #include <cstdarg>
 #include <cstdlib>
@@ -332,6 +334,28 @@ template <class T, class V> inline T vyExchange(volatile T *p, V v) {
 #define InterlockedExchange64 vyExchange
 #define _InterlockedExchange64 vyExchange
 #define InterlockedExchange vyExchange
+#define InterlockedOr(p, v) __sync_fetch_and_or(p, v)
+#define InterlockedAnd(p, v) __sync_fetch_and_and(p, v)
+inline BOOL SwitchToThread() {
+    return sched_yield() == 0;
+}
+using SRWLOCK = pthread_rwlock_t;
+#define SRWLOCK_INIT PTHREAD_RWLOCK_INITIALIZER
+inline void AcquireSRWLockShared(SRWLOCK *l) {
+    pthread_rwlock_rdlock(l);
+}
+inline void ReleaseSRWLockShared(SRWLOCK *l) {
+    pthread_rwlock_unlock(l);
+}
+inline void AcquireSRWLockExclusive(SRWLOCK *l) {
+    pthread_rwlock_wrlock(l);
+}
+inline BOOL TryAcquireSRWLockExclusive(SRWLOCK *l) {
+    return pthread_rwlock_trywrlock(l) == 0;
+}
+inline void ReleaseSRWLockExclusive(SRWLOCK *l) {
+    pthread_rwlock_unlock(l);
+}
 inline LONG64 InterlockedCompareExchange64(volatile LONG64 *p, LONG64 put, LONG64 want) {
     return __sync_val_compare_and_swap(p, want, put);
 }

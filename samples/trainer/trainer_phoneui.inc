@@ -16,7 +16,7 @@
     if ((screen > 0 || homeTile) && phoneOut) {
         DWORD fpid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &fpid);
-        if (fpid == GetCurrentProcessId()) {
+        if (fpid == GetCurrentProcessId() && !trainer::mny::typing.load()) {
             const auto K = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
             if (K(VK_UP) || K('W')) kb |= kUp;
             if (K(VK_DOWN) || K('S')) kb |= kDown;

@@ -10,7 +10,6 @@ Open All Interiors - AvixWinner (GPL-3.0)
 Save Garage - NotHGM (GPL-3.0)
 gta6-mission-replay - PhialsBasement (GPL-3.0)
 rage.tools / vi-data - ragetools
-Too Much Baggage - sjackp
 WebView2 - Microsoft; MinHook - Tsuda Kageyu; Dear ImGui - Omar Cornut; Zydis - zyantific
 Leonida - map catalogue (hiddenmaps.dat)
 VISE - letilav0 and contributors (MIT): mod loader and installer

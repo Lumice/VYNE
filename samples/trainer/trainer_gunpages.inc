@@ -2,15 +2,23 @@ shvi::ui::Page* gunCat_[kWCatN] = {};
 int gunCount_[kWCatN] = {};
 std::map<unsigned, int> gunMany_;
 struct GunOwed { unsigned gun = 0, type = 0; int want = 0; std::uint64_t at = 0, look = 0; } gunOwed_;
-void GunMany(const std::string& name, unsigned gun, int n) {
+struct GunAgain { std::string name; unsigned gun = 0; int n = 0; std::uint64_t at = 0; } gunAgain_;
+void GunMany(const std::string& name, unsigned gun, int n, bool again = false) {
     if (lpNow_ != LP_NONE) LpType(LP_NONE);
     gunOwed_ = GunOwed{};
+    if (!again && Valid(ctx_.ped) && ItemCount(gun) > 0 && !A::HAS_PED_GOT_WEAPON(ctx_.ped, gun, 0, false)) {
+        Log("trainer: thrown: " + name + " is there without being usable, taken away first");
+        RmItem(gun, ItemCount(gun), name);
+        gunAgain_ = {name, gun, n, GetTickCount64() + 900};
+        return;
+    }
     if (Valid(ctx_.ped) && exists_("GET_PED_AMMO_TYPE_FROM_WEAPON"))
         if (const unsigned type = A::GET_PED_AMMO_TYPE_FROM_WEAPON(ctx_.ped, gun)) gunOwed_ = {gun, type, std::min(9999, A::GET_PED_AMMO_BY_TYPE(ctx_.ped, type) + n), GetTickCount64() + 700, 0};
     LimitLift(gun, gunOwed_.type, 3000);
     GivePicked(name + " x" + std::to_string(n), gun, 0, n);
 }
 void GunOwedTick(std::uint64_t now) {
+    if (gunAgain_.gun && now >= gunAgain_.at && rmQ_.empty()) { const GunAgain a = gunAgain_; gunAgain_ = GunAgain{}; GunMany(a.name, a.gun, a.n, true); return; }
     if (!gunOwed_.gun || now < gunOwed_.at) return;
     const GunOwed o = gunOwed_;
     gunOwed_ = GunOwed{};
@@ -45,6 +53,7 @@ void GunRow(shvi::ui::Page& p, const std::string& name, unsigned give, unsigned 
 }
 void GunCats(shvi::ui::Menu& menu) {
     struct Row { std::string name; unsigned give, rare; int star; };
+    rmPage_[0] = &menu.AddPage("Remove weapons and throwables");
     std::vector<Row> rows[kWCatN];
     EachGun([&](const std::string& name, unsigned give, unsigned rare) {
         int star = 0;

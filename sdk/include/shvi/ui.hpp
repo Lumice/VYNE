@@ -268,6 +268,7 @@ struct Item {
     bool enterOnly = false;
     bool amount = false;
     const std::string* live = nullptr;
+    const char* lowest = nullptr;
     bool Selectable() const { return kind != Section; }
 };
 
@@ -316,6 +317,7 @@ public:
     }
     Page& Amount() { if (!items_.empty()) items_.back().amount = true; return *this; }
     Page& Live(const std::string* text) { if (!items_.empty()) items_.back().live = text; return *this; }
+    Page& Lowest(const char* text) { if (!items_.empty()) items_.back().lowest = text; return *this; }
     Page& EnterOnly() { if (!items_.empty()) items_.back().enterOnly = true; return *this; }
     Page& Dim(bool d = true) {
         if (!items_.empty()) items_.back().dim = d;
@@ -405,7 +407,7 @@ inline std::string ValueText(const Item& i, bool selected = false) {
     case Item::Int:
         if (i.amount) return "";
         std::snprintf(buf, sizeof(buf), "%d", i.ival ? *i.ival : 0);
-        v = buf;
+        v = i.lowest && i.ival && *i.ival <= i.imin ? i.lowest : buf;
         break;
     case Item::Float:
         std::snprintf(buf, sizeof(buf), "%.*f", i.precision, i.fval ? static_cast<double>(*i.fval) : 0.0);

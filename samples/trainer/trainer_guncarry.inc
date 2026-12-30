@@ -1,7 +1,7 @@
 struct GcGun { std::uint32_t hash = 0; int cls = 0; int place = -1; std::array<unsigned char, 16> guid{}; std::uint32_t kit = 0; std::vector<SvKid> kits; };
 std::map<std::string, std::array<unsigned char, 16>> gcBox_;
 struct GcJob { int stage = 0; std::uint64_t until = 0, next = 0; GcGun to; std::uint32_t rare = 0; std::string name; std::vector<std::array<unsigned char, 16>> had; } gc_;
-bool GcSwapOn() { const Feature* f = Find("weapon.wheelswap"); return f && f->on; }
+bool GcSwapOn() { const Feature* f = Find("weapon.wheelswap"); return f && f->on && !(ctx_.inVehicle && wardhook::cwN.load(std::memory_order_relaxed)); }
 bool GcOn() { const Feature* f = Find("weapon.carryall"); return f && f->on; }
 std::string GcName(const GcGun& g) {
     if (g.kit && SvIsRare(g.kit, g.hash)) for (const auto& r : kRareWeapons) if (r.item == g.kit && r.name) return r.name;
@@ -273,7 +273,7 @@ bool GcRefused(std::uint32_t hash, std::uint32_t rare, const std::string& name) 
     gc_ = std::move(j);
     return true;
 }
-struct GrJob { bool stored = false; int stage = 0, start = 0; std::uint64_t next = 0, until = 0; std::map<GcGuid, int> tries; } gr_;
+struct GrJob { GcGuid one{}; std::string what; bool stored = false; int stage = 0, start = 0; std::uint64_t next = 0, until = 0; std::map<GcGuid, int> tries; } gr_;
 std::uint64_t grAsk_ = 0; bool grAskStored_ = false;
 int GrDelete(const unsigned char* guid, std::uint32_t why) {
     __try {
@@ -321,7 +321,17 @@ void GrTick(std::uint64_t now) {
     std::vector<GcGun> all; int inv = 0;
     const bool ok = GcRead(all, inv, true);
     GrOnly(all, gr_.stored);
+    if (gr_.one != GcGuid{}) std::erase_if(all, [&](const GcGun& g) { return g.guid != gr_.one; });
     const bool stuck = std::all_of(all.begin(), all.end(), [&](const GcGun& g) { return gr_.tries[g.guid] >= kGrTries; });
+    if (gr_.one != GcGuid{} && ((ok && all.empty()) || stuck || now > gr_.until)) {
+        const bool gone = ok && all.empty();
+        Log("trainer: remove: " + gr_.what + (gone ? " is gone" : " DOES NOT GO"));
+        WswSay(gone ? "REMOVED " + SvUp(gr_.what) : SvUp(gr_.what) + ": COULD NOT BE REMOVED, THE GAME KEEPS IT", 2500);
+        gcRare_.erase(gr_.one), gkForce_.erase(gr_.one);
+        gr_ = GrJob{}, ownAt_ = 0;
+        return;
+    }
+    if (gr_.one != GcGuid{} && !ok) return;
     if (!ok || all.empty() || stuck || now > gr_.until) {
         const int left = ok ? static_cast<int>(all.size()) : -1;
         char b[130]; std::snprintf(b, sizeof(b), "trainer: remove all guns: done, %d of %d removed, %d left", gr_.start - left, gr_.start, left); Log(b);
@@ -463,6 +473,17 @@ std::uint64_t gcScanAt_ = 0, gcAskedAt_ = 0, gcCloseAt_ = 0, gcHeldAt_ = 0, gcRe
 int gcBad_[2] = {}, gcScans_ = 0;
 bool gcUp_ = false, gcTried_ = false, gcArmed_ = false, gcReady_ = false, gcBoth_ = false;
 unsigned GcPlainState() { unsigned long long h = 0; unsigned f = 0; return gcPlain_ && vicat::SnapRead(&h, gcPlain_, 8) && h == gcPlainType_ && vicat::SnapRead(&f, gcPlain_ + 0x20, 4) ? f : 0u; }
+bool GcPlainUp() {
+    const unsigned f = GcPlainState();
+    if (f & 4) return true;
+    if (f & 1) {
+        const unsigned clr = f & ~1u;
+        vicat::SnapWrite(gcPlain_ + 0x20, &clr, 4);
+        static int said = 0;
+        if (said < 10) { ++said; char b[90]; std::snprintf(b, sizeof(b), "trainer: gun screen: an old request of the plain wheel taken back (state %X)", f); Log(b); }
+    }
+    return false;
+}
 unsigned GcScreenState() { unsigned long long h = 0; unsigned f = 0; return gcScreen_ && vicat::SnapRead(&h, gcScreen_, 8) && h == gcType_ && vicat::SnapRead(&f, gcScreen_ + 0x20, 4) ? f : 0x80000000u; }
 void GcFind() {
     if (gcScan_) {
@@ -641,7 +662,7 @@ bool GcDraw(std::uint64_t now) {
         char l[170]; std::snprintf(l, sizeof(l), "trainer: gun draw: the game asked for nothing; you were on slot %d (%08X): %s", gcPickSlot_, static_cast<unsigned>(gcPickGun_), none ? "empty" : !me ? "its gun is not on you" : SvPl(*me) == 0 ? "its gun is in the hand already" : "drawing its gun"); Log(l);
         if (me && SvPl(*me) != 0) wardhook::drawLo.store(gcPick_[0]), wardhook::drawHi.store(gcPick_[1]), wardhook::drawAt.store(gcShutAt_);
         else if (!none && !me && !gcFromLate_ && GcPull(gcPick_, now)) return true;
-        if (me && SvPl(*me) != 0) { ++gcDrawTries_, gcDrawNext_ = now + 400, gcTakeUntil_ = now + 1500; GcHold(reinterpret_cast<const unsigned char*>(gcPick_), false); return true; }
+        if (me && SvPl(*me) != 0) { ++gcDrawTries_, gcDrawNext_ = now + 400, gcTakeUntil_ = now + 1500; GcHold(reinterpret_cast<const unsigned char*>(gcPick_), BeastName(ctx_.ped) != nullptr); return true; }
     }
     if (!gcShutAt_ || at + 30 < gcShutAt_) return false;
     unsigned long long g[2] = {wardhook::drawLo.load(), wardhook::drawHi.load()};
@@ -675,7 +696,7 @@ bool GcDraw(std::uint64_t now) {
         return true;
     }
     ++gcDrawTries_, gcDrawNext_ = now + 400, gcTakeUntil_ = now + 1000;
-    GcHold(reinterpret_cast<const unsigned char*>(g), gcDrawTries_ > 2 && GcMayForce());
+    GcHold(reinterpret_cast<const unsigned char*>(g), (gcDrawTries_ > 2 && GcMayForce()) || BeastName(ctx_.ped));
     return true;
 }
 void GcTake(std::uint64_t now) {
@@ -704,7 +725,7 @@ void GcTake(std::uint64_t now) {
         Log(b); gcTakeUntil_ = 0;
         return;
     }
-    if (to) heldWeapon_ = to->hash, GcHold(to->guid, ++gcTakeTries_ > 3 && GcMayForce());
+    if (to) heldWeapon_ = to->hash, GcHold(to->guid, (++gcTakeTries_ > 3 && GcMayForce()) || BeastName(ctx_.ped));
 }
 void GcWorn(bool on) {
     const Feature* keep = Find("mask.keep");
@@ -840,7 +861,7 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
         const Vec3 me = A::GET_ENTITY_COORDS(ctx_.ped, true);
         const float at[3] = {me.x, me.y, me.z};
         vicat::SnapWrite(gcScreen_ + 0x108, at, sizeof(at));
-        if (!gcBoth_ && (GcPlainState() & 5)) {
+        if (!gcBoth_ && GcPlainUp()) {
             gcBoth_ = true, gcCloseAt_ = 0, ++gcBad_[ctx_.inVehicle ? 1 : 0];
             Log("trainer: gun screen: the plain wheel came up on top, closing the swap wheel");
         }
@@ -858,7 +879,7 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
         GcHoldBack(kWheel);
         const int d = wardhook::gunDone.load();
         if (!(st & 0x80000000u) && (st & 4)) { gcAskedAt_ = 0, gcUp_ = true, gcCloseAt_ = 0, gcSeen_ = false, gcPickSlot_ = -1, gcPick_[0] = gcPick_[1] = 0, gcPickGun_ = 0, gcPickUsed_ = true; gcMiss_ = 0; wardhook::gunTabs.store(true), wardhook::gunObj.store(gcScreen_); { char b[90]; std::snprintf(b, sizeof(b), "trainer: gun screen: open, %llu ms after the press", gcPressAt_ ? now - gcPressAt_ : 0ull); Log(b); } { GcCost cost("remembering your guns (opening)"); GbArm(); } return; }
-        const bool plain = (GcPlainState() & 5) != 0;
+        const bool plain = GcPlainUp();
         if (!plain && d >= 0 && now < gcAskedAt_ + (d == 0 ? 600u : 900u) && !(d == 1 && now > gcAskedAt_ + 400 && !(st & 5))) return;
         wardhook::gunObj.store(0), gcAskedAt_ = 0;
         if (!(st & 0x80000000u) && (st & 1) && !(st & 4)) { const unsigned clr = st & ~1u; vicat::SnapWrite(gcScreen_ + 0x20, &clr, 4); }
@@ -889,7 +910,7 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
         if (GcSwapOn() && GcPageOk() && !gcArmed_) { GcGate(true); GcHoldBack(kWheel); } else wardhook::gunHoldUntil.store(0), GcGate(false);
         return;
     }
-    if (wheel && GcSwapOn() && (GcPlainState() & 5)) {
+    if (wheel && GcSwapOn() && GcPlainUp()) {
         static std::uint64_t said = 0;
         if (now > said + 2000) Log("trainer: gun screen: the game's own wheel was first, it keeps this hold");
         said = now;
@@ -904,8 +925,8 @@ void GcScreenTick(std::uint64_t now, bool wheel, bool can) {
     if (wheel || now > gcTapUntil_ + 200) gcTapLeft_ = 0;
     if (!wheel && gcTapUntil_ && (now < gcTapUntil_ || gcTapLeft_ > 0)) { if (gcTapLeft_ > 0) --gcTapLeft_; gcReady_ = false; wardhook::gunHoldUntil.store(0); GcGate(true); A::SET_CONTROL_VALUE_NEXT_FRAME(0, kWheel, 1.0f); return; }
     GcGate(true);
-    if (!(GcPlainState() & 5)) GcHoldBack(kWheel);
-    if (!wheel) gcReady_ = !(GcPlainState() & 5);
+    if (!GcPlainUp()) GcHoldBack(kWheel);
+    if (!wheel) gcReady_ = !GcPlainUp();
     if (!wheel && now >= gcHoldsAt_ + 1000) gcHolds0_ = wardhook::gunHolds.load(), gcHoldsAt_ = now;
     if (!wheel || gcTried_) return;
     if (!gcHeldAt_) gcHeldAt_ = now;
@@ -1597,6 +1618,63 @@ void TkTick() {
     if (l > 20.0f) v = Mul(v, 20.0f / l);
     A::SET_ENTITY_VELOCITY(tkHeld_, v);
 }
+struct OgJob { bool on = false; GcGuid guid{}; std::uint32_t hash = 0, kit = 0; std::uint64_t until = 0; } og_;
+std::set<GcGuid> ogNo_; std::uint64_t ogNext_ = 0; int ogBad_ = 0, ogGot_ = 0; bool ogWas_ = false;
+int OgMove(int inv, const unsigned char* guid, const unsigned char* box) {
+    __try {
+        alignas(16) unsigned char kind[0x20] = {}, o[0x50] = {};
+        *reinterpret_cast<unsigned long long*>(kind + 0x10) = 0x9D558BEDBAF47087ull;
+        *reinterpret_cast<unsigned long long*>(o) = reinterpret_cast<unsigned long long>(kind);
+        std::memcpy(o + 0x14, guid, 16), std::memcpy(o + 0x24, box, 16);
+        *reinterpret_cast<std::uint32_t*>(o + 0x34) = kWeaponLockerSlot;
+        *reinterpret_cast<std::uint64_t*>(o + 0x38) = 1;
+        return static_cast<int>(RawNative("_0x6B17F62D4AAF7658", {InvArg(inv), reinterpret_cast<std::uint64_t>(o)})[0]);
+    } __except (1) { return -1; }
+}
+void OgTick(std::uint64_t now) {
+    const Feature* f = Find("weapon.ownguns");
+    if (!f || !f->on) { if (ogWas_) ogWas_ = false, og_ = OgJob{}, ogNo_.clear(), ogBad_ = 0; return; }
+    if (!ogWas_) ogWas_ = true, ogGot_ = 0;
+    if (now < ogNext_ || ogBad_ >= 3) return;
+    ogNext_ = now + (og_.on ? 120 : 900);
+    if (gcUp_ || gcAskedAt_ || gcTurnAt_ || gbAt_ || !gbQ_.empty() || gc_.stage || svGun_.stage || gr_.stage || vf_.phase || wsw_.stage || gkStage_ >= 2 || A::IS_ENTITY_DEAD(ctx_.ped)) return;
+    std::vector<GcGun> all; int inv = 0;
+    if (!GcRead(all, inv) || static_cast<std::uint32_t>(inv) - 0xC0000006u < 3u) return;
+    char b[170];
+    unsigned char r[128];
+    const auto place = [&](const GcGun& g) { return InvRecOf(inv, g.guid.data(), r) ? RecSlot(r) : 0u; };
+    if (og_.on) {
+        const GcGun* mine = nullptr; bool there = false;
+        for (const GcGun& g : all) {
+            if (g.guid == og_.guid) there = true;
+            if (g.hash == og_.hash && place(g) == kWeaponLockerSlot) mine = &g;
+        }
+        if (!mine && now < og_.until) return;
+        std::snprintf(b, sizeof(b), "trainer: own gun: %08X %s", og_.hash, mine ? "is your own now" : there ? "the game left it as it was" : "IS GONE, giving it back"); Log(b);
+        if (mine) ++ogGot_, ogBad_ = 0;
+        else {
+            ogNo_.insert(og_.guid), ++ogBad_;
+            if (!there) { GbBack k; k.g.hash = og_.hash; k.name = GcName(GcGun{og_.hash}); if (SvIsRare(og_.kit, og_.hash)) k.g.kit = og_.kit; gbWho_ = PlayerRig(); gbQ_.push_back(std::move(k)); ogBad_ = 3; }
+            if (ogBad_ >= 3) WswSay("KEEP YOUR GUNS: THE GAME DID NOT TAKE THEM, STOPPED", 5000);
+        }
+        og_ = OgJob{};
+        return;
+    }
+    std::set<std::uint32_t> own;
+    for (const GcGun& g : all) if (place(g) == kWeaponLockerSlot) own.insert(g.hash);
+    for (const GcGun& g : all) {
+        if (own.count(g.hash) || ogNo_.count(g.guid)) continue;
+        const unsigned s = place(g);
+        if (s != 0x1D2757A5u && s != 0x2AE8F328u) continue;
+        alignas(16) unsigned char box[16] = {};
+        std::memcpy(box, r + 0x14, 16);
+        og_.on = true, og_.guid = g.guid, og_.hash = g.hash, og_.kit = g.kit, og_.until = now + 2500;
+        const int rc = OgMove(inv, g.guid.data(), box);
+        std::snprintf(b, sizeof(b), "trainer: own gun: %08X %s from %08X, asked (%d)", g.hash, GcName(g).c_str(), s, rc); Log(b);
+        ogNext_ = now + 200;
+        return;
+    }
+}
 void GcTick() {
     gcHolding_ = false;
     if (!Valid(ctx_.ped)) return;
@@ -1607,6 +1685,7 @@ void GcTick() {
     { GcCost cost("uniques after a swap"); GkTick(now); }
     { GcCost cost("filing the old gun"); GhTick(now); }
     { GcCost cost("looking for lost guns"); GbTick(now); }
+    { GcCost cost("keeping your guns"); OgTick(now); }
     if (gcHandAt_ && now >= gcHandAt_) {
         gcHandAt_ = 0;
         const std::uint32_t hand = SvInHand();

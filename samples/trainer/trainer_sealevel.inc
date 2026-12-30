@@ -93,8 +93,15 @@ static bool SeaOwn(const Vec3& p, float* x, float* y) {
     *x = -13312.0f + (static_cast<float>(c) + 0.5f) * 256.0f, *y = 24576.0f - (static_cast<float>(r) + 0.5f) * 256.0f;
     return true;
 }
+static bool SeaSwamp(const Vec3& p) {
+    const int c = static_cast<int>(std::floor((p.x + 13312.0f) / 256.0f)), r = static_cast<int>(std::floor((24576.0f - p.y) / 256.0f));
+    if (c < 0 || r < 0 || c >= kOwnW || r >= kOwnH) return false;
+    const int bit = r * kOwnW + c;
+    const auto hex = [](char h) { return h <= '9' ? h - '0' : h - 'A' + 10; };
+    return ((hex(kSwampWater[bit / 8 * 2]) << 4 | hex(kSwampWater[bit / 8 * 2 + 1])) >> (bit % 8)) & 1;
+}
 std::uint64_t seaOwnAt_ = 0;
-bool seaOwn_ = false;
+bool seaOwn_ = false, seaNear_ = false, seaSwamp_ = false;
 void SeaTick() {
     const std::uint64_t now = GetTickCount64();
     const float dt = std::min(0.1f, static_cast<float>(now - seaAt_) / 1000.0f);
@@ -110,11 +117,15 @@ void SeaTick() {
         float x = 0, y = 0;
         const bool own = SeaOwn(A::GET_ENTITY_COORDS(ctx_.ped, true), &x, &y);
         if (own != seaOwn_ && !wardhook::seaLandMaps.load()) Log(own ? "trainer: clear water: here the water has its own colour, kept" : "trainer: clear water: no water colour here, lagoon");
-        seaOwn_ = own;
+        seaNear_ = own;
+        const Vec3 me = A::GET_ENTITY_COORDS(ctx_.ped, true);
+        for (int i = -3; i <= 3 && !seaNear_; ++i) for (int j = -3; j <= 3 && !seaNear_; ++j) { float a = 0, b = 0; seaNear_ = SeaOwn(V(me.x + 256.0f * static_cast<float>(i), me.y + 256.0f * static_cast<float>(j), me.z), &a, &b); }
+        seaOwn_ = own, seaSwamp_ = SeaSwamp(me);
         wardhook::seaTintX.store(own ? x : -5328.0f), wardhook::seaTintY.store(own ? y : -240.0f);
     }
-    const bool blue = seaWet_ || (clear && clear->on && !seaOwn_ && !wardhook::seaLandMaps.load());
+    const bool blue = seaWet_ || (clear && clear->on && !seaNear_ && !wardhook::seaLandMaps.load());
     if (blue != wardhook::seaClear.load() && mny::Base() && (!blue || (wardhook::seaClearInstall && wardhook::seaClearInstall()))) wardhook::seaClear.store(blue, std::memory_order_release);
+    if (const bool coast = seaWet_ && !seaSwamp_; coast != wardhook::seaCoast.load()) wardhook::seaCoast.store(coast), Log(coast ? "trainer: sea level: coast water everywhere" : seaWet_ ? "trainer: sea level: in the swamp, its own water colour" : "trainer: sea level: water colours back to the maps");
     const Feature* lv = Find("sea.level");
     if (!lv || (lv->f == 0 && seaNow_ == 0 && !seaMine_ && !seaWet_ && !seaLit_)) return;
     const Feature* sp = Find("sea.speed"); const Feature* land = Find("sea.land");

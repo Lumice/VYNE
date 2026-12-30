@@ -1,5 +1,5 @@
 enum { SH_FLAME = 5, SH_BALL, SH_ROCKET, SH_FIREWORK, SH_FLASH, SH_SMOKE, SH_LAST = SH_SMOKE };
-struct Fly { int kind = 0; Vec3 from{}, dir{}; float gone = 0, stop = 0, speed = 0, reach = 0; bool landed = false, solid = false, spark = false; std::uint64_t born = 0; unsigned fx[2] = {}; Vec3 hit{}; Ref who{}; };
+struct Fly { int kind = 0; Vec3 from{}, dir{}; float gone = 0, stop = 0, speed = 0, reach = 0; bool landed = false, solid = false, spark = false; float boom = 0; std::uint64_t born = 0; unsigned fx[2] = {}; Vec3 hit{}; Ref who{}; };
 std::vector<Fly> fly_;
 struct Heated { Ref car{}; int n = 0; std::uint64_t at = 0; };
 std::vector<Heated> heated_;
@@ -152,7 +152,8 @@ void FlyTick() {
         if (over) {
             if (f.kind == SH_FLAME) FlameLand(f, now);
             for (unsigned h : f.fx) vicat::FxRemove(h);
-            if (f.kind != SH_FLAME && (f.solid || f.kind != SH_BALL)) ends.emplace_back(f.kind, p);
+            if (f.boom > 0.0f) { if (f.solid) A::ADD_EXPLOSION_WITH_USER_VFX(p, 38, 0, f.boom, true, false, 1.0f); }
+            else if (f.kind != SH_FLAME && (f.solid || f.kind != SH_BALL)) ends.emplace_back(f.kind, p);
             fly_.erase(fly_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }

@@ -82,6 +82,7 @@ These need Windows or an online service. Their rows are still in the menu and do
 - downloads
 - the in-menu web browser and TV
 - everything that needs the title's save folder, which PengVIn does not show to mods: starting, replaying or skipping missions from the list, skipping the mission you are in from there, "Skip the story up to...", chapters, kept saves, "Own every clothing item for good", and starting an encounter by force. They change nothing in your story; most say that the saves could not be copied or found. An encounter then only starts if the title itself starts it.
+- the Addons page: PengVIn has its own mod list
 - pasting from the clipboard, and graphics card temperatures
 - "Take pictures of the menu", the `pictures` command and the lighting report (F9)
 - the menu's own fonts: text is in PengVIn's font, and letters it does not have (Cyrillic, Chinese) show as `?`

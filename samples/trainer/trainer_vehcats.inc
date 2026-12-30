@@ -1,0 +1,50 @@
+inline constexpr const char* kVehCats[] = {"Super", "Sports", "Sports Classics", "Muscle", "Coupes", "Sedans", "Compacts", "SUVs", "Pickups", "Vans", "Off-Road", "Motorcycles", "Quad Bikes", "Bicycles", "Boats", "Planes", "Helicopters", "Trains", "Commercial", "Industrial", "Service", "Utility", "Trailers", "Emergency", "Military", "Other"};
+inline constexpr int kVehCatN = static_cast<int>(sizeof(kVehCats) / sizeof(kVehCats[0]));
+struct VehCat { std::uint32_t hash; unsigned char cat; };
+inline constexpr VehCat kVehCat[] = {
+    {0x00ABB0C0u, 11}, {0x00E83C17u, 2}, {0x015E402Du, 11}, {0x0273C534u, 14}, {0x02E19879u, 19}, {0x0443B4F4u, 8}, {0x04CE68ACu, 3}, {0x05071B2Du, 15},
+    {0x0535315Eu, 11}, {0x067BC037u, 1}, {0x070DA056u, 5}, {0x07F1287Fu, 19}, {0x08852855u, 7}, {0x08A1E122u, 22}, {0x0A90ED5Cu, 18}, {0x0AAA8B43u, 11},
+    {0x0AFD22A6u, 17}, {0x0B6CD7A4u, 10}, {0x0BBA2261u, 1}, {0x0BEE388Du, 19}, {0x0D4E5F4Du, 2}, {0x1004EDA4u, 2}, {0x1044926Fu, 0}, {0x11598105u, 20},
+    {0x11CBC051u, 12}, {0x12516AECu, 10}, {0x14D69010u, 3}, {0x1517D4D9u, 16}, {0x16186345u, 5}, {0x1635C007u, 4}, {0x1644D1B5u, 22}, {0x1677CBB9u, 7},
+    {0x16C43D15u, 7}, {0x17420102u, 11}, {0x1779BDF3u, 9}, {0x17B17BF8u, 19}, {0x17DF5EC2u, 14}, {0x185E2FF3u, 10}, {0x194C4397u, 19}, {0x194EE929u, 17},
+    {0x196F9418u, 4}, {0x1ABA13B5u, 13}, {0x1B8165D3u, 7}, {0x20898AFFu, 13}, {0x20FE4623u, 5}, {0x2189D250u, 24}, {0x21EEE87Du, 18}, {0x220B7718u, 14},
+    {0x22EDDC30u, 17}, {0x23CA25F2u, 3}, {0x255FC509u, 14}, {0x25676EAFu, 11}, {0x258C9364u, 7}, {0x26321E67u, 11}, {0x264D9262u, 17}, {0x270B486Fu, 14},
+    {0x28B67ACAu, 8}, {0x28EAB80Fu, 4}, {0x2954A08Au, 18}, {0x2A083060u, 4}, {0x2A54C47Du, 16}, {0x2A72BEABu, 22}, {0x2B7F9DE3u, 3}, {0x2BD3B846u, 2},
+    {0x2D6D913Bu, 11}, {0x2EA68690u, 24}, {0x2EF89E46u, 11}, {0x2F03547Bu, 16}, {0x32B91AE8u, 18}, {0x32E37F93u, 14}, {0x32F45821u, 5}, {0x33F2DEA5u, 5},
+    {0x34CFA6FAu, 5}, {0x34DD8AA1u, 5}, {0x35ED670Bu, 18}, {0x36848602u, 7}, {0x36E13B7Au, 22}, {0x36F2D2CFu, 5}, {0x375E35B9u, 21}, {0x3944D5A0u, 0},
+    {0x39D6779Eu, 15}, {0x39DA2754u, 1}, {0x39DD8BB8u, 8}, {0x3A196CEAu, 6}, {0x3A23B2A1u, 21}, {0x3ADB9758u, 4}, {0x3C4E2113u, 2}, {0x3C7261B2u, 14},
+    {0x3C8E7B9Du, 17}, {0x3CC7F596u, 22}, {0x3D29CD2Bu, 9}, {0x3D6AAA9Bu, 17}, {0x3D8BFBDCu, 22}, {0x3D961290u, 14}, {0x3DEE5EDAu, 6}, {0x3E3D1F59u, 0},
+    {0x3E5DC117u, 9}, {0x3F119114u, 15}, {0x3FC5D440u, 8}, {0x42CB66D8u, 17}, {0x4339CD69u, 13}, {0x43779C54u, 13}, {0x440851D8u, 1}, {0x443AEFB6u, 21},
+    {0x44546439u, 10}, {0x44623884u, 21}, {0x4543B74Du, 9}, {0x457926D1u, 8}, {0x45990315u, 24}, {0x45D56ADAu, 23}, {0x462FE277u, 8}, {0x47BBCF2Eu, 7},
+    {0x4912DA6Au, 14}, {0x49863E9Cu, 7}, {0x4B70D427u, 11}, {0x4C3FFF49u, 3}, {0x4C80EB0Eu, 20}, {0x4DC079D7u, 1}, {0x4E393796u, 8}, {0x4E4EFE36u, 11},
+    {0x4EC25B53u, 13}, {0x4EE74355u, 0}, {0x50A8BEE2u, 8}, {0x50F2D941u, 14}, {0x5255A737u, 8}, {0x52DB01E0u, 8}, {0x56CDEE7Du, 5}, {0x56D42971u, 2},
+    {0x57A536C6u, 5}, {0x58E49664u, 21}, {0x59B35F0Cu, 5}, {0x59E0FBF3u, 8}, {0x5A82F9AEu, 18}, {0x5A9EC131u, 18}, {0x5D0AAC8Fu, 21}, {0x5DBBF4BAu, 21},
+    {0x5E2E6CB6u, 19}, {0x5F1CDE43u, 9}, {0x5F677EC0u, 14}, {0x615872F5u, 5}, {0x62D848C4u, 8}, {0x63171D46u, 5}, {0x635D0E90u, 16}, {0x64C2DCAFu, 22},
+    {0x65770E12u, 22}, {0x65BCA221u, 23}, {0x65EC9656u, 14}, {0x6827CF72u, 18}, {0x6882FA73u, 11}, {0x68874308u, 14}, {0x68A5D1EFu, 4}, {0x69F61675u, 14},
+    {0x6BDDD83Cu, 17}, {0x6C2BB75Fu, 14}, {0x6F946279u, 3}, {0x7074F39Du, 19}, {0x70CB15B3u, 10}, {0x7324E3D9u, 13}, {0x734C5E50u, 3}, {0x737DAEC2u, 5},
+    {0x744CA80Du, 9}, {0x77F52591u, 3}, {0x7836CE2Fu, 1}, {0x78529595u, 0}, {0x794CB30Cu, 11}, {0x7A61B330u, 18}, {0x7B8AB45Fu, 1}, {0x7C034B63u, 17},
+    {0x7C0D5FBDu, 14}, {0x7E84A23Fu, 22}, {0x7EAAC5F4u, 5}, {0x809683A6u, 22}, {0x810369E2u, 19}, {0x812A4F6Fu, 22}, {0x81634188u, 2}, {0x817AFAADu, 3},
+    {0x81E38F7Fu, 11}, {0x8316534Fu, 15}, {0x831A21D5u, 3}, {0x8332A49Au, 14}, {0x843B73DEu, 21}, {0x84718D34u, 20}, {0x8682A85Cu, 21}, {0x875550CEu, 9},
+    {0x8777EE43u, 6}, {0x889AA45Eu, 22}, {0x898ECCEAu, 9}, {0x8A6354B8u, 5}, {0x8A7C7AC3u, 11}, {0x8BA251F2u, 22}, {0x8C0B8052u, 15}, {0x8C308D16u, 14},
+    {0x8CF5CAE1u, 4}, {0x8E08EC82u, 18}, {0x8E6971D3u, 15}, {0x8EF5E388u, 8}, {0x91CA96EEu, 1}, {0x920016F1u, 16}, {0x928C8BBCu, 14}, {0x9628879Cu, 7},
+    {0x97E55D11u, 15}, {0x98F65A5Eu, 1}, {0x9A0DC77Fu, 14}, {0x9A5B1DCCu, 19}, {0x9C46D824u, 18}, {0x9C669788u, 11}, {0x9D0450CAu, 16}, {0xA09E15FDu, 16},
+    {0xA42FC3A5u, 4}, {0xA4A4E453u, 8}, {0xA4D99B7Du, 6}, {0xA5325278u, 11}, {0xA5BE6C3Cu, 8}, {0xA6A7128Au, 5}, {0xA774B5A6u, 1}, {0xA7EDE74Du, 5},
+    {0xA85F3A53u, 22}, {0xA91F52D1u, 11}, {0xA9CD7AA5u, 21}, {0xAA8E730Du, 14}, {0xAAE49679u, 16}, {0xAB092C04u, 8}, {0xAC0EBE9Cu, 20}, {0xAC33179Cu, 2},
+    {0xAE2CC02Au, 9}, {0xAE679517u, 9}, {0xAFBB2CA4u, 9}, {0xAFCA1A4Fu, 13}, {0xB12314E0u, 21}, {0xB2CF7250u, 15}, {0xB39B0AE6u, 15}, {0xB44E0DD1u, 22},
+    {0xB5D306A4u, 5}, {0xB66EAD61u, 14}, {0xB79C1BF5u, 15}, {0xB802DD46u, 8}, {0xB822A1AAu, 23}, {0xB8E2AE18u, 4}, {0xB91F76B2u, 14}, {0xB98738F8u, 5},
+    {0xB9AB1496u, 8}, {0xB9C8D333u, 21}, {0xBA5334ACu, 7}, {0xBB6B404Fu, 5}, {0xBB78956Au, 0}, {0xBDFEA41Au, 14}, {0xBE819C63u, 20}, {0xC05DB7E1u, 22},
+    {0xC189E231u, 5}, {0xC1CE1183u, 14}, {0xC1E908D2u, 1}, {0xC2974024u, 14}, {0xC29F8F4Eu, 7}, {0xC2CFE624u, 14}, {0xC4A0E84Au, 22}, {0xC50E1FDCu, 14},
+    {0xC69DD688u, 22}, {0xC9C60901u, 16}, {0xCA495705u, 15}, {0xCAEACCEFu, 22}, {0xCB84DF29u, 8}, {0xCBB2BE0Eu, 22}, {0xCC891FEBu, 4}, {0xCC8A305Cu, 7},
+    {0xCD935EF9u, 21}, {0xCE0B9F22u, 7}, {0xCF37BCC3u, 8}, {0xCFB3870Cu, 9}, {0xCFF986EBu, 5}, {0xD09E6BCDu, 23}, {0xD0CAC6CAu, 22}, {0xD1ABB666u, 22},
+    {0xD2389392u, 7}, {0xD3BE5F0Cu, 4}, {0xD3D366B1u, 5}, {0xD4AE63D9u, 16}, {0xD7278283u, 5}, {0xD756460Cu, 3}, {0xD757D97Du, 0}, {0xD77E5276u, 7},
+    {0xD7855A4Du, 20}, {0xD7C7B446u, 7}, {0xD80F4A44u, 5}, {0xD9484C05u, 22}, {0xDCBE2E3Fu, 5}, {0xDDC0337Eu, 8}, {0xDE05FB87u, 11}, {0xDFF0594Cu, 21},
+    {0xE1B7C320u, 3}, {0xE1FFE934u, 22}, {0xE2234987u, 5}, {0xE36B87A2u, 14}, {0xE3788BB1u, 5}, {0xE43C11E5u, 4}, {0xE550775Bu, 1}, {0xE593F7E3u, 14},
+    {0xE5B3ACA1u, 3}, {0xE5BA6858u, 12}, {0xE82AE656u, 22}, {0xE8EE6CE3u, 7}, {0xE9805550u, 4}, {0xEA6A047Fu, 7}, {0xEA794BA2u, 22}, {0xEBC24DF2u, 16},
+    {0xED7EADA4u, 9}, {0xEDB3AEBDu, 5}, {0xEDD516C6u, 1}, {0xF0E46AEEu, 14}, {0xF219AF13u, 14}, {0xF26CEFF9u, 3}, {0xF38C4245u, 5}, {0xF3A5F200u, 8},
+    {0xF4AD296Au, 22}, {0xF4E1AA15u, 13}, {0xF55D2F7Au, 3}, {0xF57463BBu, 20}, {0xF589BAF2u, 22}, {0xF8C2E0E7u, 8}, {0xF8D48E7Au, 9}, {0xFA9D4065u, 4},
+    {0xFC878C91u, 5}, {0xFCFCB68Bu, 16}, {0xFD128DFDu, 2}, {0xFDAEBF27u, 7}, {0xFE6D9E0Bu, 5}, {0xFEFD644Fu, 8}, {0xFF2CD77Bu, 5},
+};
+inline int VehCatOf(std::uint32_t hash) {
+    const auto* e = std::lower_bound(std::begin(kVehCat), std::end(kVehCat), hash, [](const VehCat& a, std::uint32_t h) { return a.hash < h; });
+    return e != std::end(kVehCat) && e->hash == hash ? e->cat : -1;
+}

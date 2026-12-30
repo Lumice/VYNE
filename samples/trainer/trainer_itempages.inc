@@ -20,6 +20,15 @@ int ItemCount(unsigned id) {
     if (!inv || inv == -1 || !exists_("_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID")) return -1;
     return std::max(0, static_cast<int>(A::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(inv, id, false)));
 }
+static std::vector<unsigned> ItemGrades(unsigned id) {
+    for (const auto& g : item_cat::kWild) if (g[0] == id) return {g[0], g[1], g[2]};
+    return {id};
+}
+int ItemAll(unsigned id) {
+    int n = 0;
+    for (const unsigned k : ItemGrades(id)) { const int c = ItemCount(k); if (c < 0) return -1; n += c; }
+    return n;
+}
 int ThrownCount(unsigned gun) {
     if (!Valid(ctx_.ped) || !exists_("GET_PED_AMMO_TYPE_FROM_WEAPON")) return -1;
     if (!A::HAS_PED_GOT_WEAPON(ctx_.ped, gun, 0, false)) return 0;
@@ -30,7 +39,7 @@ void HaveRead(HaveCell& c) {
     int n = -1;
     if (c.kind == 2) n = ThrownCount(c.id);
     else if (c.kind != 3) {
-        n = ItemCount(c.id);
+        n = ItemAll(c.id);
         if (trunk_ && ItPlace(c.id) == 2 && n >= 0 && GetTickCount64() < trunkAt_ + 60000) n += TrunkCount(c.id);
     }
     else if (c.id == 0) n = ItemCount(rare_data::kTools[RarePick("rare.tool", std::size(rare_data::kTools))].id);
@@ -65,6 +74,7 @@ const std::vector<unsigned>& LimitIds() {
     static const std::vector<unsigned> v = [] {
         std::vector<unsigned> o = {0x9AAA64ACu, 0x2144350Eu, 0x6D3194F3u, 0x5633F9D5u, 0xF84B15C2u, 0x03B11851u};
         for (const auto& r : item_cat::kItems) if (r.cat >= 8 && r.cat <= 13 && r.id != 0x7C407083u) o.push_back(r.id);
+        for (const auto& g : item_cat::kWild) o.push_back(g[1]), o.push_back(g[2]);
         std::sort(o.begin(), o.end());
         return o;
     }();
@@ -105,7 +115,11 @@ static constexpr unsigned kHoldIds[] = {
     0xEE36F420u, 0xF1141769u, 0xF3B3957Bu, 0xF6267653u, 0xF6F998E4u, 0xF7680B7Au, 0xF8A4A41Bu, 0xFB46C2FDu,
 };
 template <std::size_t N> static bool ItIn(const unsigned (&t)[N], unsigned id) { return std::binary_search(std::begin(t), std::end(t), id); }
-static int ItCat(unsigned id) { for (const auto& r : item_cat::kItems) if (r.id == id) return r.cat; return -1; }
+static unsigned ItemMain(unsigned id) {
+    for (const auto& g : item_cat::kWild) if (g[1] == id || g[2] == id) return g[0];
+    return id;
+}
+static int ItCat(unsigned id) { const unsigned m = ItemMain(id); for (const auto& r : item_cat::kItems) if (r.id == m) return r.cat; return -1; }
 static bool ItHoldable(unsigned id) { return ItIn(kHoldIds, id); }
 static constexpr unsigned kFoodHeld[] = {
     0x02EF44A1u, 0x13B4FEE7u, 0x154D89E3u, 0x18C045A9u, 0x19C81959u, 0x1AB9365Eu, 0x1B7B1428u, 0x208050A0u, 0x26363A74u, 0x2762C3F1u, 0x285FAF60u, 0x2F2D6317u, 0x2F972394u, 0x318A8CB6u,
@@ -213,7 +227,6 @@ void BagRemove() {
     bagRemoveAsk_ = 0;
     std::erase_if(itQ_, [](const ItJob& j) { return ItPlace(j.id) == 1; });
     bagMine_ = false, bagKept_.clear(), BagForget();
-    wearStash_ = 0;
     BagOff();
     WswSay(BagOnMe() ? "THE GAME KEEPS THIS STASH BAG" : "STASH BAG REMOVED", 2500);
 }
@@ -274,12 +287,22 @@ void BagTick(std::uint64_t now) {
     if (!bagOn_) bagOn_ = true, bagLeft_ = 0, bagCar_ = 0, bagShowAt_ = now + 1500;
     BagKeep(now);
     if (now < bagShowAt_ || ctx_.inVehicle) return;
-    if (!Valid(BagNow())) { if (!wearGive_ && wearStash_ <= 0 && !bagPlain_) wearGive_ = BagStyle(bag), wearFails_ = 0, bagShowAt_ = now + 8000; return; }
+    if (!Valid(BagNow())) { if (!wearGive_ && !bagPlain_) wearGive_ = BagStyle(bag), wearFails_ = 0, bagShowAt_ = now + 8000; return; }
 }
 static int BagStyle(unsigned bag) { for (int i = 0; i < 15; ++i) if (kBagItems[i] == bag) return i + 1; return 1; }
 int trunk_ = 0;
 std::uint64_t trunkAt_ = 0;
 int TrunkCount(unsigned id) { return trunk_ && trunk_ != -1 ? std::max(0, static_cast<int>(A::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(trunk_, id, false))) : 0; }
+bool LastCar() {
+    trunk_ = 0;
+    if (!Valid(ctx_.ped)) return false;
+    const Ref v = ctx_.inVehicle && Valid(ctx_.veh) ? ctx_.veh : static_cast<Ref>(A::GET_PLAYERS_LAST_VEHICLE());
+    if (!Valid(v) || !A::DOES_ENTITY_EXIST(v)) return false;
+    const int inv = static_cast<int>(RawNative("_0xE4281958371DFEEC", {v.lo, v.hi})[0]);
+    if (!inv || inv == -1) return false;
+    trunk_ = inv, trunkAt_ = GetTickCount64();
+    return true;
+}
 bool TrunkFind() {
     trunk_ = 0;
     if (!Valid(ctx_.ped)) return false;
@@ -293,15 +316,17 @@ bool TrunkFind() {
     }
     return false;
 }
-struct ItJob { unsigned id = 0; int want = 0, before = 0, stage = 0; std::uint64_t at = 0; std::string name; int next = 0, inCar = 0; bool quiet = false; std::uint64_t end = 0; int mended = 0; };
+struct ItJob { unsigned id = 0; int want = 0, before = 0, stage = 0; std::uint64_t at = 0; std::string name; int next = 0, inCar = 0; bool quiet = false; std::uint64_t end = 0; int mended = 0; bool last = false; };
 std::deque<ItJob> itQ_;
 std::map<unsigned, int> itMany_;
 int& ItMany(unsigned id) { return itMany_.try_emplace(id, 1).first->second; }
-void ItGive(unsigned id, const std::string& name, int n) {
+void ItGive(unsigned id, const std::string& name, int n, bool last = false) {
     if (lpNow_ != LP_NONE) LpType(LP_NONE);
-    if (!itQ_.empty() && itQ_.back().id == id && itQ_.back().stage == 0) { itQ_.back().want = std::min(9999, itQ_.back().want + std::max(1, n)); return; }
+    if (!itQ_.empty() && itQ_.back().id == id && itQ_.back().last == last && itQ_.back().stage == 0) { itQ_.back().want = std::min(9999, itQ_.back().want + std::max(1, n)); return; }
     if (itQ_.size() >= 12) { WswSay("WAIT, THE LAST ONES ARE STILL COMING IN"); return; }
-    itQ_.push_back({id, std::max(1, n), 0, 0, 0, name});
+    ItJob j;
+    j.last = last, j.id = id, j.want = std::max(1, n), j.name = name;
+    itQ_.push_back(j);
 }
 static bool ItAmmo(unsigned id) { for (const auto& r : item_cat::kItems) if (r.id == id) return r.cat == 15; return false; }
 void ItTick(std::uint64_t now) {
@@ -312,6 +337,18 @@ void ItTick(std::uint64_t now) {
     unsigned long long size = 0;
     unsigned char* base = vicat::TitleBase(&size);
     char b[200];
+    if (j.last && j.stage == 0) {
+        const std::string up = SvUp(j.name);
+        if (!LastCar()) { WswSay("DRIVE A VEHICLE FIRST: YOUR LAST ONE IS GONE OR KEEPS NOTHING", 3500); itQ_.pop_front(); return; }
+        LimitLift(j.id, 0, 2500);
+        j.inCar = TrunkCount(j.id);
+        const int rv = base ? vicat::GiveItemTo(base, trunk_, j.id, j.want) : -1;
+        std::snprintf(b, sizeof(b), "trainer: item: %08X x%d into the last vehicle (%d), had %d", j.id, j.want, rv, j.inCar); Log(b);
+        if (rv == 1) { j.stage = 2, j.at = now + 50, j.end = now + 1500; return; }
+        WswSay(up + (rv ? ": NOT POSSIBLE ON THIS GAME VERSION" : ": YOUR LAST VEHICLE CAN'T TAKE IT"), 3500);
+        itQ_.pop_front();
+        return;
+    }
     if (j.stage == 0) {
         j.before = ItemCount(j.id);
         if (j.before >= 9999) { WswSay(SvUp(j.name) + ": YOU HAVE 9999, THAT IS THE MOST", 2500); itQ_.pop_front(); return; }
@@ -338,14 +375,15 @@ void ItTick(std::uint64_t now) {
         const int in = TrunkCount(j.id);
         if (in <= j.inCar && now < j.end) { j.at = now + 50; return; }
         std::snprintf(b, sizeof(b), "trainer: item: %08X in the vehicle now %d (had %d)", j.id, in, j.inCar); Log(b);
-        if (in > j.inCar) { WswSay(up + ": IN THE VEHICLE NEXT TO YOU" + (in > 1 ? ", " + std::to_string(in) + " THERE" : ""), 3000); haveAt_ = 0; itQ_.pop_front(); return; }
+        if (in > j.inCar) { if (j.last && holdBeast_ && holdId_ == j.id) HoldGone(); WswSay(up + (j.last ? ": IN YOUR LAST VEHICLE" : ": IN THE VEHICLE NEXT TO YOU") + (in > 1 ? ", " + std::to_string(in) + " THERE" : ""), 3000); haveAt_ = 0; itQ_.pop_front(); return; }
+        if (j.last) { WswSay(up + ": YOUR LAST VEHICLE CAN'T TAKE IT, IT MAY BE FULL", 3500); itQ_.pop_front(); return; }
         j.stage = 1, j.end = 0;
     }
     if (j.stage == 6) {
         if (const unsigned bag = BagOnMe()) {
             Log("trainer: stash bag: it is among your things now");
             if (bagPlain_ || ctx_.inVehicle) { j.stage = 0, j.next = 0, j.at = now; return; }
-            if (wearStash_ <= 0) wearGive_ = BagStyle(bag);
+            wearGive_ = BagStyle(bag);
             wearFails_ = 0, wearNext_ = 0, bagShowAt_ = now + 8000;
             j.stage = 7, j.at = now + 50, j.end = now + 6000;
             return;
@@ -376,7 +414,7 @@ void ItTick(std::uint64_t now) {
         }
         if (place == 1) {
             if (step == 0 && !BagOnMe()) {
-                const unsigned bag = kBagItems[std::clamp(wearStash_, 1, static_cast<int>(std::size(kBagItems))) - 1];
+                const unsigned bag = kBagItems[0];
                 BagForget();
                 const int rc = vicat::GiveItem(base, bag, 1);
                 std::snprintf(b, sizeof(b), "trainer: stash bag: %08X asked for (%d)", bag, rc); Log(b);
@@ -444,7 +482,42 @@ unsigned holdId_ = 0;
 std::string holdName_;
 std::uint64_t holdAgain_ = 0;
 bool holdPlain_ = false, holdAsked_ = false;
-void HoldMoved() { if (holdId_ && Valid(heldMine_)) holdAgain_ = GetTickCount64() + 450; }
+void HoldMoved() { if (holdId_ && !holdBeast_ && Valid(heldMine_)) holdAgain_ = GetTickCount64() + 450; }
+static constexpr struct { unsigned id; unsigned long long model; } kHoldModels[] = {
+    {0x016F1802u, 0xF111A56D59B9260Aull}, {0x02874CE7u, 0xC5A1B1AAD79B45B7ull}, {0x08C43C79u, 0x5E0D05F1FA64E09Bull},
+    {0x0C6E5DB4u, 0x22CABB3E8390326Eull}, {0x140FB29Au, 0xF98D6F3E7DF1BBA2ull}, {0x1B00D542u, 0xFB635F8B4968ED0Cull},
+    {0x1B91FBFBu, 0x3D8CC59D3040AA0Aull}, {0x1BFBEE46u, 0x54CFF44E6D195BEDull}, {0x24E8FFC5u, 0x5B1FE133B841CA87ull},
+    {0x258B0101u, 0x0051D56338443191ull}, {0x25AE7E2Eu, 0x77272339D49FD869ull}, {0x2BEDA44Au, 0x19974147931F8C1Cull},
+    {0x2C9435B6u, 0xC3FD797A0FA6A16Cull}, {0x2E232A99u, 0xEDE3DDAAD73BF554ull}, {0x306775F6u, 0x1867BC106B694783ull},
+    {0x367DE062u, 0x2A96DD16C7BC27D2ull}, {0x396F1939u, 0xBAAA505D66034FD3ull}, {0x3C9C3511u, 0x8D0D515E6493C977ull},
+    {0x3F9C09B6u, 0x2EB3E4ACF88E2382ull}, {0x40E3C482u, 0xE370CBFD697A9F41ull}, {0x40EF866Bu, 0xC85F10B2ADAAB5B6ull},
+    {0x422829A1u, 0x5E0D05F1FA64E09Bull}, {0x5377EBC6u, 0xB3169521DC556A0Cull}, {0x559C7B9Fu, 0x2B38A9516FC946FFull},
+    {0x590FF684u, 0x3959129FBC478945ull}, {0x644970A6u, 0x9636C37B92D8F2B4ull}, {0x65F8D66Fu, 0x8F1F429493AB7C2Bull},
+    {0x69BC5388u, 0x8007D21B0EA43A29ull}, {0x6CE9804Cu, 0x5C56D5C3B03D3829ull}, {0x71368DCFu, 0x63E67EF163119DEEull},
+    {0x74D97430u, 0xEC82D40A1A6FD6E5ull}, {0x835296DDu, 0x9D3FA4F83A30EC23ull}, {0x84648FA4u, 0x27FF07A669B198F4ull},
+    {0x980A7E5Eu, 0x5E0D05F1FA64E09Bull}, {0x9A004546u, 0x1450EA743A5583A9ull}, {0x9ACF60DCu, 0x63E67EF163119DEEull},
+    {0xA1DE5A95u, 0x954972CC61470DE4ull}, {0xA3E67035u, 0xEBA1766A34A12F14ull}, {0xA8B4C17Au, 0x4024D3AD38AE6F91ull},
+    {0xA97B9828u, 0x669133015EE23D27ull}, {0xAA685F49u, 0xF9813B3216A9D619ull}, {0xAEF4A2D2u, 0x8F8252DB856ED8F4ull},
+    {0xB1162090u, 0x3A704BD50B8631C6ull}, {0xB12A1B9Du, 0xA6B842049FCDD461ull}, {0xB15E672Fu, 0x8A5F858AE77F6CA6ull},
+    {0xB34B51F9u, 0x4F341E90BF8CBB20ull}, {0xB6332257u, 0xAD6934FC68B478EDull}, {0xB81389FEu, 0x79D5F9258DE58695ull},
+    {0xB8399391u, 0xE1AAF843738BB8EDull}, {0xB9118460u, 0x3BE1B08615FBF1CEull}, {0xBD76596Eu, 0x6E6BBFBF28065B0Dull},
+    {0xC2AF49A0u, 0x0819AF5D6B47C29Cull}, {0xDBEAE94Fu, 0x60338674346D1BE4ull}, {0xDBECA8C0u, 0x062C98419A15F437ull},
+    {0xDD0AC33Au, 0x98FFB9E2F5613DDFull}, {0xE3248CD4u, 0xA4FBD63D9CC00FF0ull}, {0xE4679774u, 0x54CFF44E6D195BEDull},
+    {0xE7DB948Fu, 0xB53C4450509382F0ull}, {0xE7E30298u, 0x77272339D49FD869ull}, {0xEB2F2D22u, 0x3A704BD50B8631C6ull},
+    {0xEE36F420u, 0x273074FB26418A13ull}, {0xF1141769u, 0x41DA059CD58CCB42ull}, {0xF3B3957Bu, 0x54CFF44E6D195BEDull},
+    {0xF6267653u, 0xA1BB9929E9154DA1ull}, {0xF6F998E4u, 0x5E0D05F1FA64E09Bull}, {0xF7680B7Au, 0x69E30E7FA7364863ull},
+    {0xF8A4A41Bu, 0x77272339D49FD869ull}, {0xFB46C2FDu, 0x0632982217EFE590ull},
+};
+static unsigned long long HoldModel(unsigned id) {
+    const char* why = "";
+    unsigned long long size = 0;
+    if (const unsigned long long m = vicat::ItemModel(vicat::TitleBase(&size), id, &why)) return m;
+    char b[120];
+    std::snprintf(b, sizeof(b), "trainer: item %08X: no model from the game: %s", id, why); Log(b);
+    for (const auto& r : kHoldModels) if (r.id == id) return r.model;
+    return 0;
+}
+bool holdBeast_ = false;
 struct HoldNow { int stage = 0; Ref before{}, it{}; ModelKey model = 0; std::uint64_t at = 0, end = 0; std::uint32_t grip = 0; std::string name; bool food = false; } hold_;
 void HoldSay(const std::string& s) { hold_ = HoldNow{}; Log("trainer: hold: " + s); WswSay(s, 3500); }
 bool Using() { return Valid(ctx_.ped) && exists_("IS_PED_RUNNING_TASK_ITEM_INTERACTION") && A::IS_PED_RUNNING_TASK_ITEM_INTERACTION(ctx_.ped, false); }
@@ -482,8 +555,8 @@ void FoodGo(unsigned id, const std::string& name, bool eat) {
     if (hold_.stage || (Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_))) {
         if (hold_.stage == 1) propWait_ = 0;
         Ref o = hold_.stage > 1 ? hold_.it : heldMine_;
-        if (Valid(o) && A::DOES_ENTITY_EXIST(o)) A::DELETE_OBJECT(shvi_p2u(&o));
-        hold_ = HoldNow{}, heldMine_ = Ref{};
+        if (Valid(o) && A::DOES_ENTITY_EXIST(o)) HoldDelete(o);
+        hold_ = HoldNow{}, heldMine_ = Ref{}, holdBeast_ = false;
     }
     holdId_ = 0, holdAgain_ = 0;
     FoodEnd();
@@ -531,12 +604,70 @@ void FoodTick(std::uint64_t now) {
         foodhook::bite.store(0), foodhook::bites.fetch_add(1), biteTill_ = biteAsk_ = 0;
     } else if (biteTill_ && now > biteTill_) foodhook::bite.store(0), biteTill_ = biteAsk_ = 0;
 }
+bool HoldingMine() {
+    return Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_) && (RawNative("IS_ENTITY_ATTACHED_TO_ENTITY", {heldMine_.lo, heldMine_.hi, ctx_.ped.lo, ctx_.ped.hi})[0] & 0xFF) != 0;
+}
+void HoldDelete(Ref r) {
+    if (A::IS_ENTITY_A_PED(r)) A::DELETE_PED(shvi_p2u(&r));
+    else A::DELETE_OBJECT(shvi_p2u(&r));
+}
+void HoldGone() {
+    if (HoldingMine()) { A::DETACH_CARRIABLE_ENTITY(heldMine_, false, false); HoldDelete(heldMine_); }
+    heldMine_ = Ref{}, holdBeast_ = false, holdId_ = 0;
+}
+Ref dropRef_{};
+std::uint64_t dropLook_ = 0, dropDown_ = 0, dropAsk_ = 0;
+bool dropWait_ = false;
+int dropStep_ = 0, dropGone_ = 0;
+Ref InHands() {
+    if (HoldingMine()) return heldMine_;
+    const Ref r = A::_GET_FIRST_ENTITY_PED_IS_CARRYING(ctx_.ped);
+    return Valid(r) && A::DOES_ENTITY_EXIST(r) && !Same(r, wear_) ? r : Ref{};
+}
+bool DropAsk(Ref what, int how) {
+    if (!Valid(what) || !exists_("_0x3DDECB7038C26DBE")) return false;
+    alignas(16) unsigned char o[128] = {};
+    std::memcpy(o, &how, 4), std::memcpy(o + 4, &what.lo, 8), std::memcpy(o + 12, &what.hi, 8);
+    RawNative("_0x3DDECB7038C26DBE", {ctx_.ped.lo, ctx_.ped.hi, reinterpret_cast<std::uint64_t>(o)});
+    return true;
+}
+void DropTick(std::uint64_t now) {
+    static const bool can = exists_("_GET_FIRST_ENTITY_PED_IS_CARRYING") && exists_("DISABLE_CONTROL_ACTION");
+    if (!can || !Valid(ctx_.ped) || ctx_.inVehicle || hold_.stage) { dropRef_ = Ref{}, dropDown_ = dropAsk_ = 0, dropStep_ = dropGone_ = 0; return; }
+    if (now >= dropLook_) {
+        dropLook_ = now + 100;
+        const Ref was = dropRef_, is = InHands();
+        if (Valid(is)) dropRef_ = is, dropGone_ = 0;
+        else if (Valid(was) && ++dropGone_ >= 3) {
+            Log(dropStep_ ? "trainer: drop: put down (asked in the menu)" : "trainer: drop: out of the hands, by the game");
+            if (Same(was, heldMine_)) heldMine_ = Ref{}, holdBeast_ = false, holdId_ = 0;
+            dropRef_ = Ref{}, dropAsk_ = 0, dropStep_ = dropGone_ = 0;
+        }
+    }
+    const bool f = mny::Key('F');
+    if (!f) dropDown_ = 0, dropWait_ = false;
+    else if (Valid(dropRef_)) dropWait_ = true;
+    if (f && dropWait_) {
+        static const std::uint32_t kOff[] = {HashName32("INPUT_ENTER"), HashName32("INPUT_MELEE_ATTACK"), HashName32("INPUT_MELEE_ATTACK_LIGHT"), HashName32("INPUT_MELEE_ATTACK_HEAVY"),
+                                             HashName32("INPUT_MELEE_GRAPPLE_ATTACK"), HashName32("INPUT_MELEE_GRAPPLE_ATTACK_LIGHT"), HashName32("INPUT_MELEE_GRAPPLE_ATTACK_HEAVY"), HashName32("INPUT_MELEE_GRAPPLE")};
+        for (std::uint32_t k : kOff) A::DISABLE_CONTROL_ACTION(0, k, false);
+        if (!dropDown_) dropDown_ = now;
+        else if (dropDown_ != 1 && now > dropDown_ + 2500 && Valid(dropRef_)) dropDown_ = 1, Log("trainer: drop: F held for 2.5 s and the game did not put it down");
+    }
+    if (Valid(dropRef_) && dropAsk_ && now >= dropAsk_) {
+        dropAsk_ = 0;
+        if (dropStep_ == 1) { dropStep_ = 2, dropAsk_ = now + 2000; Log("trainer: drop: still carried, the game's quick way"); DropAsk(dropRef_, 4); }
+        else { dropStep_ = 0; Log("trainer: drop: the game keeps it in the hands"); WswSay("THE GAME WON'T PUT IT DOWN HERE. STAND STILL OR MOVE A LITTLE AND TRY AGAIN", 3000); }
+    }
+}
 void HoldDown() {
     if (!Valid(ctx_.ped) || !exists_("_GET_FIRST_ENTITY_PED_IS_CARRYING")) return;
-    Ref r = A::_GET_FIRST_ENTITY_PED_IS_CARRYING(ctx_.ped);
-    if (Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_)) r = heldMine_;
-    if (Valid(r) && A::DOES_ENTITY_EXIST(r) && !Same(r, wear_)) A::DETACH_CARRIABLE_ENTITY(r, false, false);
-    else WswSay("YOU ARE NOT HOLDING ANYTHING");
+    const Ref r = InHands();
+    if (!Valid(r)) { WswSay("YOU ARE NOT HOLDING ANYTHING"); return; }
+    if (dropAsk_) return;
+    dropRef_ = r, dropStep_ = 1, dropAsk_ = GetTickCount64() + 4000;
+    Log("trainer: drop: asked in the menu");
+    DropAsk(r, 0);
 }
 void HoldRemove() {
     if (hold_.stage) {
@@ -547,15 +678,15 @@ void HoldRemove() {
     if (!Valid(ctx_.ped)) return;
     bool any = false;
     if (exists_("_GET_FIRST_ENTITY_PED_IS_CARRYING")) if (const Ref r = A::_GET_FIRST_ENTITY_PED_IS_CARRYING(ctx_.ped); Valid(r) && A::DOES_ENTITY_EXIST(r) && !Same(r, wear_)) A::DETACH_CARRIABLE_ENTITY(r, false, false), any = true;
-    if (Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_)) { Ref r = heldMine_; A::DELETE_OBJECT(shvi_p2u(&r)); any = true; }
-    heldMine_ = Ref{};
+    if (Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_)) { HoldDelete(heldMine_); any = true; }
+    heldMine_ = Ref{}, holdBeast_ = false;
     FoodEnd();
     if (Using()) A::CLEAR_PED_TASKS(ctx_.ped, true, false), any = true;
     WswSay(any ? "REMOVED FROM YOUR HAND" : "THERE IS NOTHING IN YOUR HAND", 2000);
 }
 
 
-void HoldItem(unsigned id, const std::string& name, bool food) {
+void HoldItem(unsigned id, const std::string& name, bool food, bool beast = false) {
     if (lpNow_ != LP_NONE) LpType(LP_NONE);
     if (!exists_("TASK_CARRIABLE") || !exists_("_GET_FIRST_ENTITY_PED_IS_CARRYING")) { if (!food) WswSay("NOT POSSIBLE ON THIS GAME VERSION"); return; }
     if (hold_.stage) { WswSay("WAIT, THE LAST ONE IS STILL COMING"); return; }
@@ -563,12 +694,19 @@ void HoldItem(unsigned id, const std::string& name, bool food) {
     if (food_.on || food_.want) { FoodEnd(); if (Using()) A::CLEAR_PED_TASKS(ctx_.ped, true, false); }
     const Ref r = A::_GET_FIRST_ENTITY_PED_IS_CARRYING(ctx_.ped);
     if (Valid(r) && A::DOES_ENTITY_EXIST(r) && !Same(r, wear_)) A::DETACH_CARRIABLE_ENTITY(r, false, false);
-    if (Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_)) { Ref o = heldMine_; A::DELETE_OBJECT(shvi_p2u(&o)); }
-    heldMine_ = Ref{};
+    if (Valid(heldMine_) && A::DOES_ENTITY_EXIST(heldMine_)) HoldDelete(heldMine_);
+    heldMine_ = Ref{}, holdBeast_ = false;
     const Ref before = lastSpawned_;
-    unsigned long long size = 0;
-    const ModelKey model = static_cast<ModelKey>(vicat::ItemModel(vicat::TitleBase(&size), id));
+    const ModelKey model = static_cast<ModelKey>(HoldModel(id));
     if (!model) { if (!food) WswSay(SvUp(name) + ": THE GAME HAS NO MODEL FOR IT"); return; }
+    if (beast) {
+        if (!ModelQuery("IS_MODEL_A_PED", model)) { WswSay(SvUp(name) + ": THE GAME HAS NO BODY FOR IT"); return; }
+        hold_.stage = 11, hold_.before = before, hold_.model = model, hold_.end = GetTickCount64() + 20000, hold_.name = SvUp(name);
+        holdId_ = id, holdName_ = name, holdPlain_ = true, holdAsked_ = false, holdAgain_ = 0;
+        Log("trainer: hold: a dead " + name + " is asked for");
+        SpawnPed(ctx_, model);
+        return;
+    }
     PropSpawnKey(model, name.c_str());
     if (!propWait_) return;
     hold_.stage = 1, hold_.before = before, hold_.model = propWait_, hold_.end = GetTickCount64() + 25000, hold_.name = SvUp(name), hold_.food = food;
@@ -591,7 +729,25 @@ void HoldTick(std::uint64_t now) {
         hold_.it = lastSpawned_, hold_.stage = 2, hold_.at = now + 350, hold_.end = now + 4000;
         return;
     }
+    if (hold_.stage == 11) {
+        if (now > hold_.end) { retry_.active = false; HoldSay(hold_.name + ": DID NOT APPEAR"); return; }
+        if (!Valid(lastSpawned_) || Same(lastSpawned_, hold_.before) || ModelOf(lastSpawned_) != hold_.model || !A::DOES_ENTITY_EXIST(lastSpawned_)) return;
+        hold_.it = lastSpawned_, hold_.stage = 12, hold_.at = now + 700, hold_.end = now + 5000;
+        A::SET_ENTITY_HEALTH(hold_.it, 0, Ref{}, false, false);
+        return;
+    }
     if (now < hold_.at) return;
+    if (hold_.stage == 12) {
+        if (!A::DOES_ENTITY_EXIST(hold_.it)) { HoldSay(hold_.name + ": THE GAME TOOK IT AWAY, NOT HELD"); return; }
+        if (!A::IS_ENTITY_DEAD(hold_.it)) {
+            if (now > hold_.end) { HoldSay(hold_.name + ": IT WOULD NOT DIE"); return; }
+            A::SET_ENTITY_HEALTH(hold_.it, 0, Ref{}, false, false);
+            hold_.at = now + 300;
+            return;
+        }
+        holdBeast_ = true, hold_.stage = 2, hold_.at = now + 300, hold_.end = now + 4000;
+        return;
+    }
     if (!A::DOES_ENTITY_EXIST(hold_.it)) { HoldSay(hold_.name + ": THE GAME TOOK IT AWAY, NOT HELD"); return; }
     if (hold_.stage == 2) {
         hold_.at = now + 100;
@@ -604,7 +760,7 @@ void HoldTick(std::uint64_t now) {
                 if (const unsigned w = kHoldWays[std::clamp(holdWay_, 0, static_cast<int>(std::size(kHoldWays)) - 1)]) way = w;
             }
             if (way != static_cast<unsigned>(grip) && exists_("_REQUEST_CARRIABLE_CONFIG") && exists_("_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED")) {
-                if (!holdAsked_) { holdAsked_ = true, hold_.end = now + 4000; A::_REQUEST_CARRIABLE_CONFIG(way, hold_.it); return; }
+                if (!holdAsked_) { if (CarryAsk(way, hold_.it)) holdAsked_ = true, hold_.end = now + 4000; else if (now > hold_.end) holdPlain_ = true, hold_.end = now + 4000; return; }
                 if (!A::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED(way, hold_.it)) {
                     if (now > hold_.end) { holdPlain_ = true, hold_.end = now + 4000; Log("trainer: hold: that way did not come, the item's own"); }
                     return;
@@ -616,8 +772,8 @@ void HoldTick(std::uint64_t now) {
             A::TASK_CARRIABLE(hold_.it, way, ctx_.ped, hand, 0);
             hold_.stage = 3, hold_.end = now + (way != static_cast<unsigned>(grip) || hand ? 3000 : 6000);
         } else if (now > hold_.end) {
-            Ref r = hold_.it;
-            A::DELETE_OBJECT(shvi_p2u(&r));
+            if (holdBeast_) { holdBeast_ = false; HoldSay(hold_.name + ": CAN'T BE CARRIED. THE BODY IS IN FRONT OF YOU"); return; }
+            HoldDelete(hold_.it);
             if (hold_.food) { Log("trainer: hold: " + hold_.name + " has no grip, given only"); hold_ = HoldNow{}; return; }
             HoldSay(hold_.name + (grip ? ": NOT POSSIBLE ON THIS GAME VERSION" : ": THE GAME HAS NO WAY TO HOLD THIS ONE"));
         }
@@ -632,11 +788,21 @@ void HoldTick(std::uint64_t now) {
         WswSay("THIS ONE CAN'T BE HELD LIKE THAT. HELD ITS OWN WAY", 3000);
     }
     else if (now > hold_.end) {
-        Ref o = hold_.it;
-        A::DELETE_OBJECT(shvi_p2u(&o));
+        if (holdBeast_) { holdBeast_ = false; HoldSay(hold_.name + ": CAN'T BE CARRIED. THE BODY IS IN FRONT OF YOU"); return; }
+        HoldDelete(hold_.it);
         if (hold_.food) { Log("trainer: hold: " + hold_.name + " was not picked up, given only"); hold_ = HoldNow{}; }
         else HoldSay(hold_.name + ": COULD NOT BE PICKED UP");
     }
+}
+int animalTo_ = 0;
+static const std::vector<std::string>& AnimalToNames() { static const std::vector<std::string> k = {"In your hands", "In your last vehicle"}; return k; }
+void AnimalGo(unsigned id, const std::string& name, int n) {
+    if (animalTo_ == 1) ItGive(id, name, n, true);
+    else HoldItem(id, name, false, true);
+}
+void AnimalToCar() {
+    if (!holdBeast_ || !holdId_ || !HoldingMine()) { WswSay("HOLD AN ANIMAL FROM THIS LIST FIRST"); return; }
+    ItGive(holdId_, holdName_, 1, true);
 }
 std::vector<Feature*> itemRows_;
 shvi::ui::Page* itemCat_[item_cat::kCatN] = {};
@@ -646,7 +812,7 @@ static const char* ItemNote(int c) {
         "Every STAKS trading card, in each of its colours", "Relics, doubloons, meteorites and the rest", "Magazines and comics, issue by issue", "Books to read and films",
         "Notes, letters, photos, maps and logbooks from around the world", "Gym and club memberships, passes, tickets and cards", "Watches, rings, chains and phones to sell",
         "Things missions hand you. They stay in your save and can confuse a mission: save first", "Food, drinks and snacks", "Health kits, adrenaline, smokes and boosts",
-        "Lockpicks, jammers, the parachute and fishing lures", "Bags of cash, marked bills, gold and drugs. They come in a stash bag on your back", "Hunted animals to sell: ruined, good or pristine. They go into the vehicle next to you", "Propane, car batteries, paint, fuel and stash bags. They go into your hands or the vehicle next to you",
+        "Lockpicks, jammers, the parachute and fishing lures", "Bags of cash, marked bills, gold and drugs. They come in a stash bag on your back", "Hunted animals to sell. A dead one in your hands, or straight into your last vehicle", "Propane, car batteries, paint, fuel and stash bags. They go into your hands or the vehicle next to you",
         "In the game's files without a name of their own. They may do nothing and stay in your save", "Ammo packs for every kind of gun, grenades, molotovs and things to throw"};
     return k[c];
 }
@@ -657,13 +823,14 @@ void ItemRow(shvi::ui::Page& p, const item_cat::Row& r) {
     const std::string name = r.name;
     const unsigned id = r.id;
     int& n = ItMany(id);
+    if (r.cat == 12) { p.Int(name, &n, 1, 9999, 1, [this, name, id, &n] { AnimalGo(id, name, n); }).EnterOnly().Amount().Live(HaveRow(id)).Id(PkHex("item:%llx", id)); return; }
     p.Int(name, &n, 1, 9999, 1, [this, name, id, &n] { ItGive(id, name, n); if (ItFood(id)) FoodGo(id, name, false); }).EnterOnly().Amount().Live(HaveRow(id)).Id(PkHex("item:%llx", id));
     p.Hint(r.cat == 7 || r.cat == 14 ? "It stays in your save, so save first" : "");
 }
 void HoldRowAdd(shvi::ui::Page& p, const item_cat::Row& r) {
     const std::string name = r.name;
     const unsigned id = r.id;
-    p.Button(name, [this, id, name] { HoldRowGo(id, name); }).Hint(ItFood(id) ? "Enter gives you one and puts it in your hand. It waits there: click or R2 takes a bite" : "Enter puts it in your hands. The game's own drop and throw buttons work with it").Id(PkHex("use:%llx", id)).Live(HaveRow(id));
+    p.Button(name, [this, id, name] { HoldRowGo(id, name); }).Hint(ItFood(id) ? "Enter gives you one and puts it in your hand. It waits there: click or R2 takes a bite" : "Enter puts it in your hands. Hold F to put it down").Id(PkHex("use:%llx", id)).Live(HaveRow(id));
 }
 void RemoveRow(shvi::ui::Page& p) {
     p.Button("Remove Current Item", [this] { HoldRemove(); }).Hint("Takes away what you are holding").Id("row:hold.remove");
@@ -677,6 +844,7 @@ void ItemFill() {
     const std::vector<std::string> words = QWords(s);
     if (words.empty()) {
         RemoveRow(p);
+        if (rmPage_[1]) p.Submenu("Remove items", *rmPage_[1]).Hint("Everything you have, one row each. Enter takes it away, Left and Right set how many");
         p.Section("Money");
         for (Feature* f : itemRows_) if (f->id != "item.past") FeatureRow(p, *f);
         p.Section("Items");
@@ -707,6 +875,7 @@ void ItemFill() {
 }
 void ItemPages(shvi::ui::Menu& menu) {
     if (!lp_[LP_ITEM].page) return;
+    rmPage_[1] = &menu.AddPage("Remove items");
     holdPage_ = &menu.AddPage("Hold in your hands");
     RemoveRow(*holdPage_);
     holdPage_->Button("Put it down", [this] { HoldDown(); }).Hint("Lets go of what you are holding").Id("row:hold.down");
@@ -721,6 +890,12 @@ void ItemPages(shvi::ui::Menu& menu) {
         shvi::ui::Page& p = menu.AddPage(item_cat::kCats[c]);
         itemCat_[c] = &p;
         if (c != 15 && c != 12 && c != 13) p.Button("Give me one of each I don't have", [this, c] { ItAll(c); }).Hint("Asks twice, because it stays in your save");
+        if (c == 12) {
+            p.Choice("Enter puts it", &animalTo_, AnimalToNames(), [] {}).Hint("In your hands: a dead one appears and you carry it. Some are too big for that and stay on the ground. In your last vehicle: as many as the amount says").Id("row:animal.to");
+            p.Button("Put it in my last vehicle", [this] { AnimalToCar(); }).Hint("Moves the animal you are holding into the last vehicle you drove").Id("row:animal.car");
+            p.Button("Put it down", [this] { HoldDown(); }).Hint("Lets go of it. F does the same").Id("row:animal.down");
+            p.Section("Animals");
+        }
         for (const auto& r : item_cat::kItems) if (r.cat == c) ItemRow(p, r);
     }
     LpFill(LP_ITEM);

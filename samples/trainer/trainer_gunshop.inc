@@ -12,7 +12,11 @@ void GunShopOpen() {
     if (gsAfterAt_) { GunShopSay("ONE MOMENT, YOUR GUNS ARE STILL BEING SORTED"); return; }
     if (gsStage_ && gsStage_ != 4) { GunShopSay("THE GUN SHOP IS ALREADY OPENING"); return; }
     if (!Valid(ctx_.ped) || ctx_.inVehicle) { GunShopSay("GUN SHOP: GET OUT OF THE VEHICLE FIRST"); return; }
-    if (shopOpenKind_ >= 0 || wardhook::shopScreen.load() || wardhook::menuUp.load() || wardhook::unlockOn.load() >= 0) { GunShopSay("GUN SHOP: CLOSE THE OTHER SCREEN FIRST"); return; }
+    const bool ward = wardhook::unlockOn.load() >= 0 && GetTickCount() < wardhook::unlockUntil.load();
+    if (shopOpenKind_ >= 0 || wardhook::shopScreen.load() || wardhook::menuUp.load() || ward) {
+        GunShopSay(wardhook::menuUp.load() ? "GUN SHOP: CLOSE THE MECHANIC FIRST" : ward ? "GUN SHOP: CLOSE THE WARDROBE FIRST" : wardhook::shopScreen.load() ? "GUN SHOP: CLOSE THE HAIR OR TATTOO SCREEN FIRST" : "GUN SHOP: ANOTHER SHOP IS STILL OPENING");
+        return;
+    }
     if (!wardhook::askReady.load() || !wardhook::gunShopLists) { GunShopSay("GUN SHOP: NOT POSSIBLE ON THIS BUILD (see shvi.log)"); return; }
     const unsigned long long prog = ShopProg08(), fw = ShopProgOf(0xE435BF6Cu);
     if (!prog || !fw) { GunShopSay("GUN SHOP: THE STORY IS NOT READY YET, TRY AGAIN"); return; }
@@ -43,6 +47,10 @@ void GunShopBack(const char* why) {
     if (wardhook::gunShopLists) wardhook::gunShopLists(nullptr);
     if (wardhook::gunShop.exchange(0)) {
         char o[150]; std::snprintf(o, sizeof(o), "trainer: gun shop: your own copies recognised %u times, limits of one lifted %u times (%u for parts)", wardhook::gsOwnUsed.exchange(0), wardhook::gsLimitUsed.exchange(0), wardhook::gsPartLimit.exchange(0)); Log(o);
+        std::string sold;
+        int n = 0;
+        for (auto& s : wardhook::gsSold) if (const unsigned id = s.exchange(0)) { ++n; if (n <= 24) { char h[12]; std::snprintf(h, sizeof(h), " %08X", id); sold += h; } }
+        if (n) Log("trainer: gun shop: " + std::to_string(n) + " things the game does not sell were let through:" + sold);
         if (wardhook::waitBack) wardhook::waitBack();
         if (wardhook::shopClosed) wardhook::shopClosed();
     }

@@ -93,6 +93,31 @@ static bool Shoot(const std::string& dir, const std::string& name, Box b) {
     return ok;
 }
 
+static void Eye() {
+    static std::atomic<bool> busy{false};
+    if (busy.exchange(true)) return;
+    std::thread([] {
+        Pic p;
+        float look = -1.0f;
+        if (HWND h = GameWindow(); h && (Copy(h, p) || !p.px.empty())) {
+            unsigned count[256] = {}, n = 0;
+            unsigned long long sum = 0;
+            int most = 0;
+            for (int y = p.h * 45 / 100; y < p.h * 88 / 100; y += 5)
+                for (int x = p.w * 25 / 100; x < p.w * 72 / 100; x += 5) {
+                    const unsigned char* c = p.px.data() + (static_cast<std::size_t>(y) * p.w + x) * 4;
+                    const int l = (c[0] * 29 + c[1] * 150 + c[2] * 77) >> 8;
+                    ++count[l], ++n, sum += static_cast<unsigned>(l), most = std::max(most, l);
+                }
+            unsigned half = 0;
+            int mid = 0;
+            while (mid < 255 && (half += count[mid]) * 2 < n) ++mid;
+            if (n && most > 3) look = 0.5f * (static_cast<float>(sum) / static_cast<float>(n) + static_cast<float>(mid));
+        }
+        skyhook::eyeSeen.store(look), busy.store(false), skyhook::eyeDone.fetch_add(1);
+    }).detach();
+}
+
 static bool Busy() { return g_step >= 0; }
 static void Solid(shvi::ui::DrawList& l, shvi::ui::Color panel) {
     if (!Busy() || l.empty()) return;

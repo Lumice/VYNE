@@ -76,9 +76,10 @@ inline unsigned ModCurrent(u64 veh, unsigned cat) {
 }
 inline bool ModAdd(u64 veh, unsigned item) { return item && HCall<unsigned>(mny_rva::fn_veh_add_mod_item_native, veh, item); }
 inline bool ModRemove(u64 veh, unsigned item) { return item && HCall<unsigned>(mny_rva::fn_veh_remove_mod_item_native, veh, item); }
+inline std::atomic<bool> otherLanguage{false};
 inline bool GameText(unsigned hash, char* buf, int cap) {
     buf[0] = 0;
-    if (!hash || !Base()) return false;
+    if (!hash || !Base() || otherLanguage.load(std::memory_order_relaxed)) return false;
     __try {
         const u64 p = Fn<u64(*)(unsigned, unsigned char)>(mny_rva::fn_get_text_by_hash)(hash, 0);
         if (!Ok(p)) return false;

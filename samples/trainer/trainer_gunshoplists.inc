@@ -18,16 +18,52 @@ static std::vector<KeptCost> g_gsCosts;
 static void GsMounted(const unsigned char* e, int depth, std::unordered_set<std::uint32_t>& out) {
     const std::uint32_t n = *reinterpret_cast<const std::uint32_t*>(e + 0x20);
     const unsigned char* k = *reinterpret_cast<const unsigned char* const*>(e + 0x28);
-    if (depth > 5 || !k || !n || n > 64 || !Readable(k, n * 0x30u)) return;
+    if (depth > 5 || !k || !n || n > 64 || !Readable(k, n * 8u)) return;
+    const std::uint64_t first = *reinterpret_cast<const std::uint64_t*>(k);
+    const bool list = first > 0xFFFFFFFFull && first < 0x800000000000ull && !(first & 7) && Readable(reinterpret_cast<const void*>(first), 0x30);
+    if (!list && !Readable(k, n * 0x30u)) return;
     for (std::uint32_t i = 0; i < n; ++i) {
-        if (const std::uint32_t h = *reinterpret_cast<const std::uint32_t*>(k + i * 0x30u)) out.insert(h);
-        GsMounted(k + i * 0x30u, depth + 1, out);
+        const unsigned char* c = list ? *reinterpret_cast<const unsigned char* const*>(k + i * 8u) : k + i * 0x30u;
+        if (list && (!c || !Readable(c, 0x30))) continue;
+        if (const std::uint32_t h = *reinterpret_cast<const std::uint32_t*>(c)) out.insert(h);
+        GsMounted(c, depth + 1, out);
     }
 }
 static bool GsCash(const unsigned char* rows, unsigned n) {
     if (!rows || !n || n > 16 || !Readable(rows, n * 48u)) return false;
     for (unsigned i = 0; i < n; ++i) if (*reinterpret_cast<const std::uint32_t*>(rows + i * 48u) == 0xC96FEC6Bu) return true;
     return false;
+}
+static int GunShopBundle(unsigned id, unsigned* out, int max) {
+    static constexpr unsigned char kCheck[7] = {0x48, 0x8B, 0x0D, 0x28, 0x76, 0xCE, 0x07};
+    const unsigned char* db = std::memcmp(g_base + 0x02ED2479u, kCheck, 7) == 0 ? *reinterpret_cast<unsigned char* const*>(g_base + 0x0ABB9AA8u) : nullptr;
+    const unsigned char* b = db && Readable(db, 0x58) ? *reinterpret_cast<const unsigned char* const*>(db + 0x18) : nullptr;
+    const std::size_t nb = b ? *reinterpret_cast<const std::uint16_t*>(db + 0x20) : 0;
+    if (!nb || !Readable(b, nb * 0x40)) return 0;
+    std::unordered_set<std::uint32_t> all, done;
+    std::vector<std::uint32_t> todo{id};
+    for (int depth = 0; depth < 3 && !todo.empty(); ++depth) {
+        std::vector<std::uint32_t> more;
+        for (const std::uint32_t want : todo) {
+            if (!done.insert(want).second) continue;
+            std::size_t lo = 0, hi = nb;
+            while (lo < hi) { const std::size_t m = (lo + hi) / 2; if (*reinterpret_cast<const std::uint32_t*>(b + m * 0x40) < want) lo = m + 1; else hi = m; }
+            if (lo >= nb || *reinterpret_cast<const std::uint32_t*>(b + lo * 0x40) != want) continue;
+            const unsigned char* it = *reinterpret_cast<const unsigned char* const*>(b + lo * 0x40 + 0x20);
+            const std::size_t n = *reinterpret_cast<const std::uint16_t*>(b + lo * 0x40 + 0x28);
+            if (!it || !n || n > 64 || !Readable(it, n * 0x30)) continue;
+            for (std::size_t q = 0; q < n; ++q) {
+                std::unordered_set<std::uint32_t> on;
+                GsMounted(it + q * 0x30, 0, on);
+                on.insert(*reinterpret_cast<const std::uint32_t*>(it + q * 0x30));
+                for (const std::uint32_t h : on) if (h && all.insert(h).second) more.push_back(h);
+            }
+        }
+        todo = std::move(more);
+    }
+    int k = 0;
+    for (const std::uint32_t h : all) if (k < max) out[k++] = h;
+    return k;
 }
 static CatNode* GsTouch(CatNode* n) {
     for (const auto& k : g_gsKept) if (k.n == n) return n;
@@ -271,6 +307,21 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
             }
         }
     }
+    int opened = 0;
+    {
+        const unsigned char* idb = *reinterpret_cast<unsigned char* const*>(g_base + 0x0ABB75A0u);
+        const unsigned char* r = idb && Readable(idb, 0x68) ? *reinterpret_cast<const unsigned char* const*>(idb + 0x58) : nullptr;
+        const std::size_t nr = r ? *reinterpret_cast<const std::uint16_t*>(idb + 0x60) : 0;
+        if (nr > 1000 && Readable(r, nr * 0x68)) {
+            bool right = false;
+            for (std::size_t q = 0; q < nr && !right; ++q) right = *reinterpret_cast<const std::uint32_t*>(r + q * 0x68) == 0x77080F3Eu && *reinterpret_cast<const std::uint32_t*>(r + q * 0x68 + 0x18) == 0xE68A4A98u;
+            if (right)
+                for (std::size_t q = 0; q < nr; ++q) {
+                    const std::uint32_t kind = *reinterpret_cast<const std::uint32_t*>(r + q * 0x68 + 0x18);
+                    if (kind == 0xC38FD3EFu || kind == 0x2740FCEBu) opened += in.insert(*reinterpret_cast<const std::uint32_t*>(r + q * 0x68)).second;
+                }
+        }
+    }
     int hidden = 0, cash = 0, bare = 0;
     for (const std::uint32_t h : mounted) hidden += in.insert(h).second;
     in.erase(0u);
@@ -301,7 +352,7 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
         if (const unsigned char* de = db && Readable(db, 0x58) && !g_allOn && g_gsDonor.load() ? CostEntry(db, g_gsDonor.load()) : nullptr) {
             const unsigned char* line = *reinterpret_cast<const unsigned char* const*>(de + 0x18);
             const std::uint16_t ln = *reinterpret_cast<const std::uint16_t*>(de + 0x20);
-            for (const std::uint32_t id : mounted) {
+            for (const std::uint32_t id : *ids) {
                 unsigned char* e = CostEntry(db, id);
                 if (!e) { ++bare; continue; }
                 const std::uint16_t n = *reinterpret_cast<const std::uint16_t*>(e + 0x20);
@@ -324,6 +375,8 @@ static int GunShopLists(const std::vector<wardhook::GsGun>* guns) {
                   tiles, missing, extra, variants, ids->size(), freed, noPrice);
     LogLine(b);
     std::snprintf(b, sizeof(b), "trainer: gun shop: %d bundles with %zu different parts mounted, %d of them were not opened up before; %d were sold another way, %d have no price (price of gun %08X)", bundles, mounted.size(), hidden, cash, bare, g_gsDonor.load());
+    LogLine(b);
+    std::snprintf(b, sizeof(b), "trainer: gun shop: %d more parts and looks opened up", opened);
     LogLine(b);
     return tiles;
 }

@@ -1,5 +1,37 @@
 # Changelog
 
+## Next
+
+In the source now. Not in the download yet.
+
+*New*
+- **Mechanic, parts from other cars** (Custom tab): put parts from other vehicles on yours, with car weapons, turrets and protection. They are moved to fit your car. Press the same part again to take it off, or use Remove.
+- **Free camera** (Misc): the game's own Photo Studio without its limits. H shows its buttons and T freezes time. **Freecam2** keeps the game running, with a speed you set with the mouse wheel or the D-pad.
+- **Hide the HUD** (Misc).
+- **Weather sliders**: fog, rain, clouds, wind, lightning and more.
+- **Vehicle Spawner by type**, with English names, and **Repair vehicle** and **Make this car your own** in Vehicle.
+- **Freeze karma** (Player Stats) keeps the criminal profile as it is.
+- **Keep your guns**: every gun you have becomes your own.
+- **Animals can hold and fire guns.** Dead animals can be carried and put in your last vehicle.
+- **Super attack** and **Super throw**.
+- **Saved body shapes**, and body sliders with bigger limits.
+- **Addons** (Misc): shows the other `.asi` mods and VISE scripts it finds, with a switch for each. Windows only.
+- New commands: `giveitem` and `remove`.
+
+*Changed*
+- While you type in the menu or the quick bar, no key does anything in the game.
+- The mechanic has lamps only where it is dark, and a brightness slider.
+- Allow weapons anywhere also covers bombs inside buildings and safe areas, and Shoot anyone covers story and mission people.
+
+*Fixed*
+- God mode could stay on after you switched it off.
+- Turning into other characters again and again could crash the game.
+- Gun shop: default look, wraps, unique stats, and bundles that could not be picked.
+- Skipping the mission you are in now copies your saves first, and is not done if that fails.
+
+*Linux*
+- Port 1.0.3-pengvin.3 with all of the above except the Addons page. Thanks to Joshuu for the review fixes in 1.0.3-pengvin.2.
+
 ## 1.0.3
 
 *New*

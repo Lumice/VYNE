@@ -28,7 +28,7 @@ void LpFill(int k) {
 }
 void LpLive(shvi::ui::Menu& menu) {
     hkMenu_ = &menu;
-    HaveTick(menu);
+    HaveTick(menu), RmLive(menu);
     for (int k = 0; k < LP_COUNT; ++k) {
         LpBar& b = lp_[k];
         const bool here = b.page && menu.IsOpen() && &menu.Current() == b.page;
@@ -126,10 +126,11 @@ bool PkFind(const std::string& id, PkWhat& w) {
         return true;
     }
     if (std::sscanf(id.c_str(), "item:%x", &b) == 1) {
+        b = ItemMain(b);
         for (const auto& r : item_cat::kItems) if (r.id == b) {
             const std::string name = r.name;
             w.label = name;
-            w.go = [this, name, b] { ItGive(b, name, ItMany(b)); };
+            w.go = [this, name, b] { if (ItCat(b) == 12) AnimalGo(b, name, ItMany(b)); else ItGive(b, name, ItMany(b)); };
             return true;
         }
         return false;
@@ -212,6 +213,7 @@ void GunFill() {
             if (gunCat_[c]) p.Submenu(kWCats[c], *gunCat_[c]).Tag(std::to_string(gunCount_[c]), kTagCount).Hint(c == kWCatThrown ? "Left / Right on one: how many. Enter gives them" : "Enter on one gives it to you now");
         p.Section("Your guns");
         for (Feature* f : gunRows_) FeatureRow(p, *f);
+        if (rmPage_[0]) p.Submenu("Remove weapons and throwables", *rmPage_[0]).Hint("Everything you have, one row each. Enter takes it away, Left and Right set how many of a throwable");
         return;
     }
     struct Hit { int score, star; std::string name; unsigned give, rare; };
@@ -289,7 +291,7 @@ void VgTick(std::uint64_t now) {
     A::SET_ENTITY_COORDS(vg_.car, V(at.x, at.y, to + down + 0.2f), false, false, false, false, -1.0f);
     if (!water) A::SET_VEHICLE_ON_GROUND_PROPERLY(vg_.car, true, 0, false);
 }
-void SetTyping(bool on) { mny::typing.store(on); }
+void SetTyping(bool on) { mny::typing.store(on), wardhook::menuType.store(on); }
 std::string MenuClock() {
     const Feature* f = Find("time.sync");
     if (!f || !f->on || !Usable(*f)) return {};
@@ -307,6 +309,8 @@ void FeatureRow(shvi::ui::Page& p, Feature& f) {
         case Kind::Float: p.Float(f.label, &f.f, f.fmin, f.fmax, f.fstep, 2, [this, fp] { Activate(*fp); }); break;
         case Kind::Choice: p.Choice(f.label, &f.i, f.options, [this, fp] { Activate(*fp); }).Shown(NiceFor(f)); break;
     }
+    if (SkyRowOf(f.id) || f.id == "mny.seastate") p.Lowest("Game");
+    if (const char* h = SkyHint(f.id)) p.Hint(h);
     const std::string tag = Tag(f);
     if (!tag.empty()) p.Tag(tag, TagColor(f));
     if (f.id == "rare.tool") p.Live(Have(3, 0));
@@ -581,6 +585,8 @@ void HkFire(Feature& f) {
     flash_ = s, flashUntil_ = GetTickCount64() + 2000;
 }
 unsigned HkTick(bool busy, bool menuOpen, const std::string& row) {
+    if (menuOpen) vyaddons::openAt.store(GetTickCount64());
+    AdTick();
     HkLoad();
     const std::uint64_t now = GetTickCount64();
     AllOffTick();
@@ -604,8 +610,7 @@ unsigned HkTick(bool busy, bool menuOpen, const std::string& row) {
         if (i == 0) { go = k && !HkPlain(w) && !quiet; if (p && !quiet) hit.push_back(&w); }
         else if (!w.on) go = false;
         else if (i >= 4) {
-            const bool far_ = w.key >= 0x70 || (w.key >= 0x21 && w.key <= 0x2E);
-            go = menuOpen && mny::GameFocused() && ((k && !(HkPlain(w) && (HkNav(w.key) || w.key <= 2)) && (!busy || (!searching_ && far_))) || (p && !busy));
+            go = menuOpen && mny::GameFocused() && ((k && !(HkPlain(w) && (HkNav(w.key) || w.key <= 2)) && !busy) || (p && !busy));
         } else go = !quiet && hkAll_ && ((k && !(menuOpen && HkPlain(w) && (HkNav(w.key) || w.key <= 2))) || (p && !(menuOpen && (w.pad & HP_NAV))));
         if (go) ownHit |= 1u << i, hit.push_back(&w);
     }
@@ -641,6 +646,50 @@ void HkAddFill() {
     }
     if (hits.empty()) p.Button("Nothing is called that", [] {}).Dim(true);
 }
+    int adSeen_ = -1;
+    std::map<std::wstring, std::unique_ptr<bool>> adOn_;
+    void AdPage(shvi::ui::Menu& menu, shvi::ui::Page& to) {
+        vyaddons::Watch();
+        adSeen_ = vyaddons::changed.load();
+        shvi::ui::Page& p = menu.AddPage("Addons");
+        to.Submenu("Addons", p).Hint("Other mods next to VYNE: what is there, what runs, and a switch for each");
+        std::vector<vyaddons::Entry> all;
+        std::map<std::wstring, std::string> said;
+        { std::lock_guard<std::mutex> l(vyaddons::mu); all = vyaddons::list, said = vyaddons::said; }
+        static constexpr const char* kHead[] = {"VYNE addons", "Started with VYNE", "VISE", "VISE scripts", "Next to the game"};
+        static constexpr const char* kBy[] = {"VYNE", "VYNE", "VISE", "VISE", "the program"};
+        p.Button("Open the addons folder", [] {
+            std::thread([] {
+                const std::wstring d = vyaddons::Home() + L"\\addons";
+                CreateDirectoryW(d.c_str(), nullptr);
+                ShellExecuteW(nullptr, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }).detach();
+        }).Hint("Put .asi files in here and VYNE starts them with the game. Files made for VISE go in VISE's own folder");
+        int head = -1;
+        for (const vyaddons::Entry& e : all) {
+            if (e.group != head) p.Section(kHead[head = e.group]);
+            const auto it = said.find(e.path);
+            std::string how = it != said.end() ? it->second : e.kind == 3 ? (e.on ? "Script, run by VISE" : "Off") : e.runs ? std::string("Running, started by ") + kBy[e.group] : e.on ? "Not running" : "Off";
+            if (it == said.end() && !e.runs && e.on && e.kind == 2 && e.group != 2) how += ": made for VISE, it belongs in VISE's plugins folder";
+            if (e.kind != 3 && e.runs != e.on) how += e.on ? ". Starts with the next start of the game" : ". Still running until the game is closed";
+            how += ". " + e.file + " in " + e.where;
+            if (e.self) { p.Button(e.name + "   (VYNE itself)", [] {}).Hint(how).Dim(true); continue; }
+            auto& on = adOn_[e.path];
+            if (!on) on = std::make_unique<bool>(false);
+            *on = e.on;
+            bool* sw = on.get();
+            p.Toggle(e.name + (e.kind != 3 && e.runs != e.on ? "   (next start)" : ""), sw, [this, e, sw] {
+                if (!vyaddons::Switch(e, *sw)) { *sw = !*sw, flash_ = "WINDOWS DID NOT LET THIS FILE BE RENAMED", flashUntil_ = GetTickCount64() + 4000; return; }
+                Log("trainer: addon " + e.file + (*sw ? " switched on" : " switched off"));
+                vyaddons::openAt.store(GetTickCount64());
+                std::lock_guard<std::mutex> l(vyaddons::mu);
+                for (vyaddons::Entry& x : vyaddons::list) if (x.path == e.path) x.on = *sw;
+                vyaddons::changed.fetch_add(1);
+            }).Hint(how).Id("addon." + e.file);
+        }
+        if (all.empty()) p.Button("None found", [] {}).Dim(true);
+    }
+    void AdTick() { if (adSeen_ >= 0 && adSeen_ != vyaddons::changed.load()) adSeen_ = vyaddons::changed.load(), MenuNow(); }
 void HkPages(shvi::ui::Menu& menu, shvi::ui::Page& set) {
     HkLoad();
     shvi::ui::Page& hk = menu.AddPage("Hotkeys");
@@ -688,7 +737,8 @@ void AllOff() {
     svQueue_.clear();
     for (const Feature& f : features_) {
         if (f.blocked) continue;
-        if (f.id == "veh.spawninside" || f.id == "veh.spawnclean" || f.id == "my.keepweapons") continue;
+        static constexpr const char* kHow[] = {"veh.spawninside", "veh.spawnclean", "my.keepweapons", "player.beast", "player.beastguns", "mny.zombierise", "mech.lamps", "sea.land", "sea.clear", "leo9.esphp", "leo.freezestudio"};
+        if (std::any_of(std::begin(kHow), std::end(kHow), [&](const char* k) { return f.id == k; })) continue;
         if (f.kind == Kind::Toggle) { if (f.on) offJobs_.push_back({f.id}), offWas_.push_back({f.id, true}); continue; }
         if (f.id.rfind("time.", 0) == 0 ? f.id != "time.scale" && f.id != "time.dayspeed" : f.id.rfind("weather.", 0) == 0) continue;
         const auto it = svStart_.find(f.id);

@@ -90,13 +90,13 @@ struct GsTurn {
     unsigned long long thr = 0, c1 = 0, size = 0;
     std::uint64_t save[64] = {};
     unsigned char state = 0;
-    bool Begin(void* ctx) {
+    bool Begin(void* ctx, unsigned want = 0x5B5EEFFEu) {
         unsigned long long c[2] = {};
         const std::vector<unsigned long long> ts = vicat::StackThreads();
         unsigned root = 0;
         if (ts.size() != 1) return false;
         vicat::ThreadCheck(ts[0], &root);
-        if (root != 0x5B5EEFFEu) return false;
+        if (root != want) return false;
         if (!(base = vicat::TitleBase(&size)) || !vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) || !c[1] || !vicat::SnapRead(save, c[1], sizeof(save))) return false;
         thr = ts[0], c1 = c[1];
         if (!vicat::SnapRead(&state, thr + 0x10, 1)) return false;
@@ -153,6 +153,102 @@ void GsShowAgain(GsTurn& turn, unsigned long long prog) {
     if (done) a[0] = page, a[1] = at & 0xFFFFFFFFull, a[2] = 0, done = GsCall(turn.base, turn.thr, prog, 0x960D22u, 3, a);
     shvi::api()->log(done ? "trainer: gun shop: 3D gun shown again with the look it wears now" : "trainer: gun shop: the 3D gun call did not finish");
 }
+using GsId = std::array<unsigned char, 16>;
+bool GsIs(unsigned long long o, unsigned long long type) { unsigned long long t = 0; return type && vicat::Plausible(o) && vicat::QuietRead(&t, o, 8) && t == type; }
+bool GsStays(const GsTurn& turn, unsigned long long o) { unsigned long long young = 0; return vicat::SnapRead(&young, reinterpret_cast<unsigned long long>(turn.base) + 0x0ABCE178u, 8) && o - young > 0x1FFFFFull; }
+bool GsIsCopy(unsigned long long o, const GsId& id) { GsId a{}; return vicat::Plausible(o) && vicat::SnapRead(a.data(), o + 0x10, 16) && a == id; }
+bool GsHasCopy(unsigned long long o, const GsId& id, int depth) {
+    unsigned long long f[5] = {};
+    if (!vicat::Plausible(o) || !vicat::SnapRead(f, o, sizeof(f))) return false;
+    const unsigned n = static_cast<unsigned>(f[1]);
+    if (!vicat::Plausible(f[1]) && n && n <= 512) {
+        for (unsigned i = 0; i < n; ++i) { unsigned long long e = 0; if (vicat::SnapRead(&e, o + 0x28 + 8ull * i, 8) && GsIsCopy(e, id)) return true; }
+        return false;
+    }
+    if (depth) for (int i = 1; i < 5; ++i) if (vicat::Plausible(f[i]) && GsHasCopy(f[i], id, depth - 1)) return true;
+    return false;
+}
+bool GsListLive(const GsTurn& turn, unsigned long long prog, unsigned long long page) {
+    unsigned long long self = 0, back = 0, host = 0;
+    unsigned fl = 8;
+    unsigned char shut = 1;
+    int state = 0;
+    return GsIs(page, vicat::VmType(prog, 0x517F)) && GsStays(turn, page) && (back = GsField(page, 0x78, vicat::VmType(prog, 0x1F71))) && vicat::SnapRead(&self, back + 0x18, 8) && self == page &&
+           vicat::SnapRead(&fl, page + 0xDC, 4) && !(fl & 8) && vicat::SnapRead(&host, page + 0x40, 8) && vicat::Plausible(host) && vicat::SnapRead(&shut, host + 8, 1) && !shut && vicat::SnapRead(&state, host + 0x3C, 4) && (state == 1 || state == 3);
+}
+bool GsOpenNow(GsTurn& turn, unsigned long long prog) {
+    const unsigned long long end = wardhook::gsOpenEnd.load(), now = GetTickCount64();
+    static unsigned long long next = 0;
+    if (!end || now < next) return false;
+    next = now + 120;
+    GsId id{};
+    { std::lock_guard<std::mutex> l(wardhook::gsOwnMx); id = wardhook::gsOpenId; }
+    const unsigned long long page = wardhook::gsListPage.load(), none = 0;
+    const char* why = nullptr;
+    std::uint64_t a[4] = {page}, out = 0;
+    if (!GsListLive(turn, prog, page)) why = "the gun list is not in front";
+    else if (!vicat::SnapWrite(page + 0x130, &none, 8) || !GsCall(turn.base, turn.thr, prog, 0x7161F2u, 1, a, &out)) why = "the shop's list of your guns did not come";
+    else if (!GsHasCopy(out, id, 3)) why = "the shop does not know this copy yet";
+    if (why) {
+        if (now > end) { wardhook::gsOpenEnd.store(0); char b[130]; std::snprintf(b, sizeof(b), "trainer: gun shop: MODIFY not opened by VYNE: %s", why); shvi::api()->log(b); }
+        return false;
+    }
+    wardhook::gsOpenEnd.store(0);
+    a[0] = page, std::memcpy(&a[1], id.data(), 16), a[3] = wardhook::gsOpenTo.load();
+    const bool ok = GsCall(turn.base, turn.thr, prog, 0x71637Cu, 4, a);
+    shvi::api()->log(ok ? "trainer: gun shop: MODIFY opened by VYNE" : "trainer: gun shop: the call for MODIFY did not finish");
+    return true;
+}
+bool GsRenew(GsTurn& turn, unsigned long long prog) {
+    const unsigned long long end = wardhook::gsRenewEnd.load();
+    if (!end) return false;
+    GsId id{}, on{};
+    { std::lock_guard<std::mutex> l(wardhook::gsOwnMx); id = wardhook::gsRenewId; }
+    const unsigned long long none = 0, page = wardhook::gsModPage.load(), list = wardhook::gsListPage.load(), tView = vicat::VmType(prog, 0x6429);
+    unsigned long long gun = 0, seen = 0, view = 0;
+    if (GsIs(list, vicat::VmType(prog, 0x517F)) && (view = GsField(list, 0xE0, tView)) && vicat::SnapRead(&seen, view + 0xA8, 8) && GsIsCopy(seen, id)) vicat::SnapWrite(seen + 0x28, &none, 8);
+    const bool mod = GsIs(page, vicat::VmType(prog, 0x121)) && GsStays(turn, page) && vicat::SnapRead(on.data(), page + 0xE0, 16) && on == id;
+    if (!mod) { if (GetTickCount64() > end) wardhook::gsRenewEnd.store(0); return false; }
+    wardhook::gsRenewEnd.store(0);
+    if (vicat::SnapRead(&gun, page + 0x60, 8) && GsIsCopy(gun, id)) vicat::SnapWrite(gun + 0x28, &none, 8);
+    if ((view = GsField(page, 0xF8, tView)) && vicat::SnapRead(&seen, view + 0xA8, 8) && GsIsCopy(seen, id)) vicat::SnapWrite(seen + 0x28, &none, 8);
+    const std::uint64_t a[4] = {page, 0, 0, 0};
+    const bool ok = GsCall(turn.base, turn.thr, prog, 0x83EF47u, 4, a);
+    static int said = 0;
+    if (said < 60) ++said, shvi::api()->log(ok ? "trainer: gun shop: the MODIFY page draws the gun again" : "trainer: gun shop: the page's own redraw did not finish");
+    return true;
+}
+void GsStats(GsTurn& turn, unsigned long long prog) {
+    static unsigned long long next = 0, last = 0;
+    static int said = 0, bad = 0;
+    const unsigned long long now = GetTickCount64(), tView = vicat::VmType(prog, 0x6429), tList = vicat::VmType(prog, 0x6A8F);
+    if (now < next || bad >= 3) return;
+    next = now + 100;
+    const unsigned long long mod = wardhook::gsModPage.load(), page = wardhook::gsListPage.load();
+    const bool m = GsIs(mod, vicat::VmType(prog, 0x121));
+    const auto view = [&] { return m ? GsField(mod, 0xF8, tView) : GsIs(page, vicat::VmType(prog, 0x517F)) ? GsField(page, 0xE0, tView) : 0ull; };
+    const auto gun = [&] { unsigned long long g = 0, v = view(); return v && vicat::SnapRead(&g, v + 0xA8, 8) && vicat::Plausible(g) ? g : 0ull; };
+    const auto list = [&] { return GsField(gun(), 0x28, tList); };
+    GsId id{};
+    const unsigned long long l0 = list();
+    if (!l0 || l0 == last || !vicat::SnapRead(id.data(), gun() + 0x10, 16)) return;
+    std::vector<unsigned> parts;
+    { std::lock_guard<std::mutex> l(wardhook::gsOwnMx); for (const auto& k : wardhook::gsLooks) if (k.id == id) parts = k.parts; }
+    if (parts.empty()) { last = l0; return; }
+    std::uint64_t a[2] = {l0, parts[0]}, out = 0;
+    if (!GsCall(turn.base, turn.thr, prog, 0x3D04E5u, 2, a, &out)) { ++bad; return; }
+    if (out & 0xFF) { last = list(); return; }
+    int in = 0;
+    for (const unsigned p : parts) {
+        if (!(a[0] = list())) return;
+        a[1] = p;
+        if (!GsCall(turn.base, turn.thr, prog, 0x3D0623u, 2, a)) { ++bad; break; }
+        ++in;
+    }
+    if ((a[0] = view())) GsCall(turn.base, turn.thr, prog, 0x80B12Eu, 1, a);
+    last = list();
+    if (said < 30) { ++said; char b[120]; std::snprintf(b, sizeof(b), "trainer: gun shop: stats: %d of %zu parts of its unique counted in", in, parts.size()); shvi::api()->log(b); }
+}
 void GsStep(void* ctx) {
     static unsigned long long s_time = 0;
     unsigned long long c[2] = {}, t = 0;
@@ -164,7 +260,10 @@ void GsStep(void* ctx) {
     s_time = t;
     const std::uint64_t a[1] = {obj};
     const bool ok = GsCall(turn.base, turn.thr, prog, 0x05B0F7u, 1, a);
-    if (ok) GsShowAgain(turn, prog);
+    if (ok && !GsOpenNow(turn, prog) && !GsRenew(turn, prog)) {
+        GsShowAgain(turn, prog);
+        GsStats(turn, prog);
+    }
     turn.End();
     if (ok) return;
     wardhook::gsRun.store(0), wardhook::gsDone.store(-2);

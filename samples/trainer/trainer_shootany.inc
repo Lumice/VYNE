@@ -14,18 +14,20 @@ template <class T> static void Wr(uintptr_t a, T v) { *reinterpret_cast<T*>(a) =
 template <class F> static F Fn(size_t rva) { return reinterpret_cast<F>(g_b + rva); }
 
 static uintptr_t PlayerPed() { return Rd<uintptr_t>(reinterpret_cast<uintptr_t>(g_b) + 0x0AB56E38); }
-static bool IsPlayerId(unsigned id) { return Fn<unsigned char (*)(unsigned)>(0x04DA28F0)(id) != 0; }
+static bool IsPlayerId(unsigned id) { const uintptr_t p = PlayerPed(); return p && Rd<unsigned>(p + kIdOff) == id; }
 static bool IsDead(unsigned id) { return Fn<unsigned char (*)(unsigned)>(0x04E23920)(id) != 0; }
 static bool IsPed(uintptr_t e) { return e && Rd<unsigned char>(e + kTypeOff) == kPed; }
 static bool Essential(uintptr_t player, uintptr_t t) {
     if (!t) return true;
     if (!player) player = PlayerPed();
-    if (t == player) return true;
+    if (!player || t == player) return true;
     return IsPlayerId(Rd<unsigned>(t + kIdOff));
 }
 static bool Target(uintptr_t player, uintptr_t t) {
     return IsPed(t) && !Essential(player, t) && !IsDead(Rd<unsigned>(t + kIdOff));
 }
+
+static bool Shot(uintptr_t player, uintptr_t t) { return IsPed(t) && !Essential(player, t); }
 
 static void ClearProofs(unsigned id) {
     if (IsPlayerId(id)) return;
@@ -81,6 +83,17 @@ static void ClearInvincible(uintptr_t ent) {
     if ((wasInv || deathLock || first) && owner) Fn<void (*)(uintptr_t)>(0x0597FFA0)(hd);
 }
 
+static void ClearBody(uintptr_t ent) {
+    if (!Shot(0, ent)) return;
+    const unsigned id = Rd<unsigned>(ent + kIdOff);
+    if (!IsDead(id)) return;
+    ClearProofs(id);
+    const uintptr_t hc = Fn<uintptr_t (*)(unsigned)>(0x05049640)(id);
+    if (!hc) return;
+    if (const unsigned char f17 = Rd<unsigned char>(hc + 0x17); f17 & 2) Wr<unsigned char>(hc + 0x17, f17 & ~2);
+    if (const uintptr_t hd = Rd<uintptr_t>(hc + 0x20); hd && Rd<unsigned char>(hd + 0x89)) Wr<unsigned char>(hd + 0x89, 0);
+}
+
 static unsigned char (*o_cannotFire)(uintptr_t, uintptr_t, unsigned char) = nullptr;
 static unsigned char D_cannotFire(uintptr_t pl, uintptr_t t, unsigned char tr) {
     const unsigned char r = o_cannotFire(pl, t, tr);
@@ -90,6 +103,7 @@ static unsigned char D_cannotFire(uintptr_t pl, uintptr_t t, unsigned char tr) {
 static unsigned char (*o_immune)(uintptr_t, uintptr_t) = nullptr;
 static unsigned char D_immune(uintptr_t e, uintptr_t ev) {
     if (g_on && Target(0, e)) { ClearInvincible(e); return 0; }
+    if (g_on) ClearBody(e);
     return o_immune(e, ev);
 }
 static void (*o_setInv)(uintptr_t, unsigned char) = nullptr;
@@ -104,6 +118,7 @@ static void D_reserve(uintptr_t e, unsigned id, unsigned char lock) {
 }
 static unsigned char (*o_canDmg)(uintptr_t) = nullptr;
 static unsigned char D_canDmg(uintptr_t e) {
+    if (g_on) ClearBody(e);
     const unsigned char r = o_canDmg(e);
     if (!g_on || r || !Target(0, e)) return r;
     ClearInvincible(e);
@@ -116,7 +131,7 @@ static unsigned char D_fireAt(uintptr_t a, uintptr_t wi, uintptr_t t) {
     const unsigned char ty = Rd<unsigned char>(t + kTypeOff);
     if (ty != kPed) return (!r && ty != kVeh) ? 1 : r;
     if (Essential(a, t)) return r;
-    if (!IsDead(Rd<unsigned>(t + kIdOff))) ClearInvincible(t);
+    if (!IsDead(Rd<unsigned>(t + kIdOff))) ClearInvincible(t); else ClearBody(t);
     return 1;
 }
 static unsigned char (*o_ignHit)(uintptr_t, uintptr_t, unsigned, unsigned char*) = nullptr;
@@ -170,7 +185,7 @@ static unsigned char D_gunGate(uintptr_t task, uintptr_t ped) {
     if (!tg || Rd<unsigned char>(tg + 0x15f0)) return r;
     uintptr_t t = Rd<uintptr_t>(tg + 0xf80);
     if (!t) t = Rd<uintptr_t>(tg + 0x4e0);
-    return Target(ped, t) ? 0 : r;
+    return Shot(ped, t) ? 0 : r;
 }
 static unsigned char (*o_fireGate)(uintptr_t) = nullptr;
 static unsigned char D_fireGate(uintptr_t ped) {
@@ -181,7 +196,7 @@ static unsigned char D_fireGate(uintptr_t ped) {
     uintptr_t tg = Targeting();
     if (!tg) return r;
     uintptr_t t = Rd<uintptr_t>(tg + 0x4e0);
-    if (!Target(ped, t)) return r;
+    if (!Shot(ped, t)) return r;
     alignas(16) unsigned char pos[16];
     std::memcpy(pos, reinterpret_cast<void*>(ped + 0x70), 16);
     if (Fn<unsigned char (*)(const void*, unsigned, unsigned)>(0x04F68BD0)(pos, id, 5) == 0 && Fn<unsigned char (*)(uintptr_t)>(0x00D1B500)(ped) == 0) return 1;
@@ -189,6 +204,7 @@ static unsigned char D_fireGate(uintptr_t ped) {
 }
 static unsigned char (*o_collide)(uintptr_t) = nullptr;
 static unsigned char D_collide(uintptr_t e) {
+    if (g_on) ClearBody(e);
     const unsigned char r = o_collide(e);
     if (!g_on || r || !Target(0, e)) return r;
     ClearProofs(Rd<unsigned>(e + kIdOff));
@@ -196,6 +212,7 @@ static unsigned char D_collide(uintptr_t e) {
 }
 static unsigned char (*o_bulDmg)(uintptr_t, uintptr_t, unsigned char) = nullptr;
 static unsigned char D_bulDmg(uintptr_t bul, uintptr_t hit, unsigned char chk) {
+    if (g_on && hit) ClearBody(Fn<uintptr_t (*)(unsigned)>(0x0041E240)(Rd<unsigned>(hit + 0x10)));
     const unsigned char r = o_bulDmg(bul, hit, chk);
     if (!g_on || !bul || !hit) return r;
     auto resolve = Fn<uintptr_t (*)(unsigned)>(0x0041E240);
@@ -206,6 +223,64 @@ static unsigned char D_bulDmg(uintptr_t bul, uintptr_t hit, unsigned char chk) {
     if (!Target(sh, t)) return r;
     ClearProofs(Rd<unsigned>(t + kIdOff));
     return (!r && Rd<float>(bul + 0x210) > 0.0f) ? 1 : r;
+}
+
+static unsigned char (*o_friend)(uintptr_t, uintptr_t, unsigned char, unsigned char, unsigned char, unsigned char) = nullptr;
+static unsigned char D_friend(uintptr_t sh, uintptr_t t, unsigned char a, unsigned char b, unsigned char c, unsigned char d) {
+    if (g_on && sh && t && IsPlayerId(Rd<unsigned>(sh + kIdOff)) && Shot(sh, t)) return 0;
+    return o_friend(sh, t, a, b, c, d);
+}
+static unsigned char (*o_lead)(uintptr_t) = nullptr;
+static unsigned char D_lead(uintptr_t t) {
+    const unsigned char r = o_lead(t);
+    if (!g_on || !r || Essential(0, t)) return r;
+    const size_t from = reinterpret_cast<uintptr_t>(_ReturnAddress()) - reinterpret_cast<uintptr_t>(g_b);
+    if ((from >= 0x027FC790 && from < 0x02803000) || (from >= 0x028678A0 && from < 0x02868000)) return 0;
+    return r;
+}
+
+static bool PlainHook(unsigned char* p, unsigned n, void* det, void** orig) {
+#ifdef _MSC_VER
+    static unsigned char* page = nullptr;
+    static unsigned used = 0;
+    if (n < 5 || n > 16) return false;
+    if (!page) {
+        unsigned long long sz = 0;
+        unsigned char* b = vicat::TitleBase(&sz);
+        for (unsigned long long off = (sz + 0xFFFF) & ~0xFFFFull; b && off < 0x60000000ull && !page; off += 0x10000)
+            page = static_cast<unsigned char*>(VirtualAlloc(b + off, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!page) return false;
+    }
+    if (used + 64 > 0x1000) return false;
+    unsigned char* c = page + used;
+    used += 64;
+    const auto jump = [](unsigned char* at, const void* to) {
+        const unsigned char j[6] = {0xFF, 0x25, 0, 0, 0, 0};
+        std::memcpy(at, j, 6), std::memcpy(at + 6, &to, 8);
+    };
+    std::memcpy(c, p, n);
+    jump(c + n, p + n);
+    jump(c + 32, det);
+    FlushInstructionCache(GetCurrentProcess(), c, 64);
+    *orig = c;
+    DWORD old = 0;
+    if ((reinterpret_cast<uintptr_t>(p) & 7) > 3 || !VirtualProtect(p, 8, PAGE_EXECUTE_READWRITE, &old)) return false;
+    unsigned long long now = 0;
+    std::memcpy(&now, p, 8);
+    const int rel = static_cast<int>(c + 32 - (p + 5));
+    unsigned char w[8];
+    std::memcpy(w, &now, 8);
+    w[0] = 0xE9, std::memcpy(w + 1, &rel, 4);
+    unsigned long long put = 0;
+    std::memcpy(&put, w, 8);
+    InterlockedExchange64(reinterpret_cast<volatile long long*>(p), static_cast<long long>(put));
+    VirtualProtect(p, 8, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 8);
+    return true;
+#else
+    (void)p, (void)n, (void)det, (void)orig;
+    return false;
+#endif
 }
 
 struct HookDef { size_t rva; unsigned char n; unsigned char head[19]; void* det; void** orig; };
@@ -229,6 +304,8 @@ static int Place() {
         {0x00D1B470, 10, {0x56,0x48,0x83,0xec,0x40,0xc5,0xf8,0x28,0x41,0x70}, (void*)&D_fireGate, (void**)&o_fireGate},
         {0x01BA2310, 8, {0x56,0x48,0x83,0xec,0x20,0x40,0xb6,0x01}, (void*)&D_collide, (void**)&o_collide},
         {0x05893C80, 12, {0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x28}, (void*)&D_bulDmg, (void**)&o_bulDmg},
+        {0x00E8D610, 8, {0x56,0x48,0x83,0xec,0x20,0x48,0x85,0xc9}, (void*)&D_lead, (void**)&o_lead},
+        {0x04FE0120, 16, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x38}, (void*)&D_friend, (void**)&o_friend},
     };
     int got = 0;
     char b[40];
@@ -237,18 +314,10 @@ static int Place() {
         if (std::memcmp(p, h.head, h.n) != 0) { std::snprintf(b, sizeof(b), " %X(bytes %02X)", static_cast<unsigned>(h.rva), p[0]), g_failSA += b; continue; }
         const int c = MH_CreateHook(p, h.det, h.orig);
         if (c == MH_OK && vyhook::On(p) == MH_OK) { ++got; continue; }
+        if (h.rva == 0x00D1B470 && c == MH_ERROR_UNSUPPORTED_FUNCTION && PlainHook(p, 5, h.det, h.orig)) { ++got; continue; }
         std::snprintf(b, sizeof(b), " %X(hook %d)", static_cast<unsigned>(h.rva), c), g_failSA += b;
     }
     return got;
-}
-
-static const char* Set(bool on) {
-    static char msg[300];
-    if (on && g_hooks < 0) g_hooks = Place();
-    g_on = on && g_hooks > 0;
-    if (!on) return "off: the game decides who can be hurt again";
-    std::snprintf(msg, sizeof(msg), "on: %d of 14 hooks in place%s%s", g_hooks < 0 ? 0 : g_hooks, g_failSA.empty() ? "" : ", not placed:", g_failSA.c_str());
-    return msg;
 }
 
 static const char* NoCombatTag(bool on) {
@@ -524,18 +593,53 @@ static int Place() {
     char b[16];
     for (const HookDef& h : defs) {
         unsigned char* p = g_b + h.rva;
-        if (std::memcmp(p, h.head, h.n) == 0 && MH_CreateHook(p, h.det, h.orig) == MH_OK && vyhook::On(p) == MH_OK) { ++got; continue; }
+        if (std::memcmp(p, h.head, h.n) == 0) {
+            const int c = MH_CreateHook(p, h.det, h.orig);
+            if (c == MH_OK && vyhook::On(p) == MH_OK) { ++got; continue; }
+            const unsigned plain = h.rva == 0x04F68BD0 ? 6 : h.rva == 0x05289370 ? 8 : 0;
+            if (plain && c == MH_ERROR_UNSUPPORTED_FUNCTION && PlainHook(p, plain, h.det, h.orig)) { ++got; continue; }
+        }
         std::snprintf(b, sizeof(b), " %X", static_cast<unsigned>(h.rva)), failed += b;
     }
     return got;
 }
 }
 
+static bool g_anywhere = false;
+static void FcUpdate() { fc::on = (g_anywhere || g_on) && fc::placed > 0; }
+
+static const char* Set(bool on) {
+    static char msg[300];
+    const bool once = on && (g_hooks < 0 || fc::placed < 0) && !vyhook::batch;
+    if (once) vyhook::Begin();
+    if (on && g_hooks < 0) g_hooks = Place();
+    g_on = on && g_hooks > 0;
+    if (on && g_on && fc::placed < 0) fc::placed = fc::Place();
+    if (once) vyhook::End();
+    FcUpdate();
+    if (!on) return "off: the game decides who can be hurt again";
+    std::snprintf(msg, sizeof(msg), "on: %d of 16 hooks in place%s%s", g_hooks < 0 ? 0 : g_hooks, g_failSA.empty() ? "" : ", not placed:", g_failSA.c_str());
+    return msg;
+}
+
+static void DetonateNote(char* out, size_t room) {
+    out[0] = 0;
+    const uintptr_t p = PlayerPed();
+    if (!p || fc::placed <= 0) return;
+    alignas(16) unsigned char pos[16];
+    std::memcpy(pos, reinterpret_cast<void*>(p + 0x70), 16);
+    const unsigned id = Rd<unsigned>(p + kIdOff);
+    const auto now = Fn<unsigned char (*)(const void*, unsigned, unsigned)>(0x04F68BD0);
+    std::snprintf(out, room, "area rules left 05:%d 2F:%d 16:%d 09:%d 43:%d, block reason %X", now(pos, id, 0x05), now(pos, id, 0x2F), now(pos, id, 0x16), now(pos, id, 0x09), now(pos, id, 0x43),
+                  Fn<unsigned (*)(uintptr_t)>(0x00632380)(p));
+}
+
 static const char* WeaponsAnywhere(bool on) {
     static char msg[300];
     const char* tag = NoCombatTag(on);
     if (on && fc::placed < 0) fc::placed = fc::Place();
-    fc::on = on && fc::placed > 0;
+    g_anywhere = on;
+    FcUpdate();
     if (!on) return "off: no-combat check and weapon blocks back to the game's";
     std::snprintf(msg, sizeof(msg), "on: %s; weapon-block hooks %d of 21%s%s", tag, fc::placed < 0 ? 0 : fc::placed,
                   fc::failed.empty() ? "" : ", not placed:", fc::failed.c_str());

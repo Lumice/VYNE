@@ -1,4 +1,5 @@
-enum { SV_CAR, SV_GUN, SV_SET, SV_KINDS };
+enum { SV_CAR, SV_GUN, SV_SET, SV_BODY, SV_KINDS };
+shvi::ui::Page* bodySaves_ = nullptr;
 struct SvGun { std::uint32_t hash = 0; int known = 0;
                std::uint32_t kit = 0;
                std::vector<std::uint32_t> parts; };
@@ -29,7 +30,7 @@ static std::string SvRoot() {
     return d + "\\";
 }
 static std::string SvDir(int k) {
-    static const char* const n[] = {"cars", "loadouts", "settings"};
+    static const char* const n[] = {"cars", "loadouts", "settings", "bodies"};
     const std::string r = SvRoot();
     if (r.empty()) return r;
     const std::string d = r + n[k];
@@ -211,7 +212,7 @@ void SvCarPut(const std::string& name, bool spawn) {
             }
         }
         if (!Valid(car) || !A::DOES_ENTITY_EXIST(car)) { SvSay("THE CAR CAME BUT I COULD NOT FIND IT. GET IN AND USE 'PUT THIS SETUP ON'", 5000); return; }
-        if (FeatOn("veh.spawninside") && Valid(ctx_.ped)) { A::CLEAR_PED_TASKS_IMMEDIATELY(ctx_.ped, false, false); A::SET_PED_INTO_VEHICLE(ctx_.ped, car, -1); }
+        if (FeatOn("veh.spawninside") && Valid(ctx_.ped)) { A::CLEAR_PED_TASKS_IMMEDIATELY(ctx_.ped, false, true); A::SET_PED_INTO_VEHICLE(ctx_.ped, car, -1); }
     }
     svCar_ = SvCarJob{}; svCar_.stage = 1; svCar_.car = car; svCar_.d = d; svCar_.name = name; svCar_.from = GetTickCount64();
 }
@@ -694,16 +695,17 @@ static bool SvKeep(const Feature& f) {
     auto is = [&](std::initializer_list<const char*> l) { for (const char* k : l) if (s == k) return true; return false; };
     if (f.kind == Kind::Toggle) {
         for (const char* p : {"phone.", "shop.", "cz.", "veh.door", "leo17.", "leo16.", "obj.", "body.", "fx.", "mny.anim", "guard."}) if (s.rfind(p, 0) == 0) return false;
-        return !is({"mech.anywhere", "mech.offparts", "story.skipto", "world.pause", "tp.noclip", "leo.freecam", "leo.superman", "player.freeze", "player.autowalk",
+        return !is({"mech.anywhere", "mech.offparts", "story.skipto", "world.pause", "tp.noclip", "leo.freecam", "leo.hidehud", "leo.freehide", "leo.superman", "player.freeze", "player.autowalk",
                     "player.nocollision", "veh.handbrake", "veh.burnout", "veh.alarm", "leo.vfreeze", "mny.lock", "mny.siren", "mny.morphnpc", "weapon.fitvariant", "mny.neon",
                     "leo.indl", "leo.indr", "veh.hazards", "veh.interiorlight"});
     }
+    if (s.rfind("sky.", 0) == 0) return true;
     return is({"player.maxhealth", "player.regen", "player.maxwanted", "player.alpha", "player.moverate", "player.vprun", "mny.scale", "mny.height", "mny.walk", "leo.flyspeed", "tp.flyspeed", "tp.flyrun", "tp.flylift",
                "veh.boostspeed", "veh.accel", "veh.brakes", "veh.power", "veh.toppower", "veh.maxspeed", "veh.steerbias", "mny.grip", "mny.vgravity", "mny.lights", "mny.neoncol",
                "leo.rainbowspeed", "leo10.lift", "mny.dmgmult", "weapon.impact", "weapon.ammosize", "weapon.rapidspeed", "wep.head", "wep.enemy", "wep.rate", "wep.acc",
-               "leo11.power", "leo11.reach", "world.traffic", "world.peds", "world.vpslowmo", "time.scale", "time.dayspeed", "time.hour", "time.minute", "weather.type", "weather.rain", "weather.wind",
+               "leo11.power", "leo11.reach", "world.traffic", "world.peds", "world.vpslowmo", "time.scale", "time.dayspeed", "time.hour", "time.minute", "weather.type",
                "mny.weatherint", "mny.seastate", "sea.level", "sea.speed", "mny.gravity", "leo.waves", "leo9.esprange", "leo9.espmax", "leo9.espsnap", "radar.pulse", "esp.hlcolour", "esp.hlstyle", "radar.outlinewho", "leo9.cross",
-               "leo9.crosscol", "misc.camshake", "misc.tcstrength", "leo8.tunit", "leo8.pedgodwho", "leo.freespeed", "leo.freefov", "spawn.distance", "tp.step"});
+               "leo9.crosscol", "misc.camshake", "misc.tcstrength", "leo8.tunit", "leo8.pedgodwho", "leo.freespeed", "leo.freefov", "leo.freeturn", "spawn.distance", "tp.step"});
 }
 static double SvNum(const Feature& f) { return f.kind == Kind::Toggle ? f.on : f.kind == Kind::Float ? static_cast<double>(f.f) : static_cast<double>(f.i); }
 std::unordered_map<std::string, double> svStart_;
@@ -765,7 +767,7 @@ void SvAutoSwitch() {
     SvSay(svAutoSave_ ? "YOUR SETTINGS NOW SAVE BY THEMSELVES AND COME BACK WHEN YOU START THE GAME" : "SETTINGS NO LONGER SAVE BY THEMSELVES");
 }
 void PrefSave() {
-    char b[160];
+    char b[200];
     std::snprintf(b, sizeof(b), "notify %d\ncoords %d\nsun %d\nexperimental %d\ninterval %d\n", settings.notify, settings.showCoords, settings.showLighting, settings.allowExperimental, settings.reapplyMs);
     const std::string r = SvRoot();
     if (r.empty() || !SvPut(r + "menu.txt", b)) SvSay("COULD NOT WRITE THE FILE");
@@ -853,6 +855,25 @@ void SavesTick() {
     }
     SvCarTick(); SvGunTick(); SvSetTick(); SvAutoTick(GetTickCount64());
 }
+void SvBodySave(const std::string& name) {
+    SvData d;
+    for (const ShapeCtl& k : kShape) if (const Feature* f = Find(k.id); f && std::fabs(f->f) > 1e-4f) { SvVal v; v.id = k.id, v.kind = 'f', v.num = f->f; d.vals.push_back(v); }
+    if (d.vals.empty()) { SvSay("EVERY BODY SLIDER IS AT 0, NOTHING TO SAVE"); return; }
+    SvSay(SvWrite(SV_BODY, name, d) ? "SAVED " + SvUp(name) : std::string("COULD NOT WRITE THE FILE"));
+}
+void SvBodyLoad(const std::string& name) {
+    SvData d;
+    if (!SvRead(SV_BODY, name, d)) { SvSay("THAT BODY SHAPE COULD NOT BE READ"); return; }
+    for (const char* id : {"shape.fat", "shape.muscle"}) if (Feature* f = Find(id)) f->f = 0.0f;
+    for (const ShapeCtl& k : kShape) {
+        Feature* f = Find(k.id);
+        if (!f) continue;
+        const auto it = std::find_if(d.vals.begin(), d.vals.end(), [&](const SvVal& v) { return v.id == k.id; });
+        f->f = it == d.vals.end() ? 0.0f : std::clamp(static_cast<float>(it->num), f->fmin, f->fmax);
+    }
+    ShapeApply(false);
+    SvSay("LOADED " + SvUp(name));
+}
 int svAskKind_ = 0; std::string svAskOld_;
 std::string svSure_; std::uint64_t svSureUntil_ = 0;
 bool SvSure(const std::string& what, const char* text) {
@@ -865,6 +886,7 @@ void SvAsk(int k, const std::string& old) { svAskKind_ = k; svAskOld_ = old; Sea
 void SvNew(int k, const std::string& typed) {
     if (k == SV_CAR) { SvData d; if (!SvCarNow(d)) return; const std::string n = SvFree(k, typed.empty() ? d.title : typed); SvSay(SvWrite(k, n, d) ? "SAVED " + SvUp(n) : std::string("COULD NOT WRITE THE FILE")); }
     else if (k == SV_GUN) SvGunSave(SvFree(k, typed.empty() ? "Loadout" : typed));
+    else if (k == SV_BODY) SvBodySave(SvFree(k, typed.empty() ? "Body" : typed));
     else SvSetSave(SvFree(k, typed.empty() ? "My settings" : typed));
 }
 void SvNamed(const std::string& text) {
@@ -878,8 +900,8 @@ void SvNamed(const std::string& text) {
     SvList(); ++listVersion;
 }
 void SvPage(shvi::ui::Menu& menu, shvi::ui::Page& pg, int k) {
-    static const char* const now[] = {"Save the car I'm in", "Save the weapons I carry", "Save what I have on now"};
-    static const char* const hint[] = {"Every part, paint, wheel, stance and livery on it, and the plate", "Every weapon on you with its unique look and every part, at once", "Every switch and slider you changed in this menu"};
+    static const char* const now[] = {"Save the car I'm in", "Save the weapons I carry", "Save what I have on now", "Save my body shape"};
+    static const char* const hint[] = {"Every part, paint, wheel, stance and livery on it, and the plate", "Every weapon on you with its unique look and every part, at once", "Every switch and slider you changed in this menu", "Every slider on the Body shape page"};
     pg.Button(now[k], [this, k] { SvNew(k, ""); }).Hint(std::string(hint[k]) + ". The name is made for you");
     pg.Button("Save with a name I type", [this, k] { SvAsk(k, ""); }).Hint("Type a name, then Enter");
     if (!svLast_.empty()) pg.Button(svLast_, [] {}).Dim(true).Hint("What the last save or load did");
@@ -887,11 +909,12 @@ void SvPage(shvi::ui::Menu& menu, shvi::ui::Page& pg, int k) {
     for (const std::string& n : svNames_[k]) {
         shvi::ui::Page& s = menu.AddPage(n);
         const bool aut = k == SV_SET && SvUp(svAuto_) == SvUp(n);
-        pg.Submenu(aut ? n + "  [at start]" : n, s).Hint("Load, save over, rename or delete").Id(PkSave(k, n));
+        pg.Submenu(aut ? n + "  [at start]" : n, s).Hint("Load, save over, rename or delete").Id(k == SV_BODY ? std::string() : PkSave(k, n));
         if (k == SV_CAR) {
             s.Button("Spawn this car", [this, n] { SvCarPut(n, true); }).Hint("Brings the car and puts every saved part on it").Id(PkSave(SV_CAR, n));
             s.Button("Put this setup on the car I'm in", [this, n] { SvCarPut(n, false); }).Hint("Only when you are in the same kind of car");
         } else if (k == SV_GUN) s.Button("Get this loadout", [this, n] { SvGunLoad(n); }).Hint("You get exactly these guns: any other gun on you is taken away. Your guns now are kept as 'Before last load'").Id(PkSave(SV_GUN, n));
+        else if (k == SV_BODY) s.Button("Use this body shape", [this, n] { SvBodyLoad(n); }).Hint("Sets every slider of the Body shape page to how it was in this save");
         else {
             s.Button("Load these settings", [this, n] { SvSetLoad(n); }).Hint("Switches everything to how it was in this save").Id(PkSave(SV_SET, n));
             s.Button(aut ? "Load at every start: ON" : "Load at every start: OFF", [this, n] { SvAutoSet(n); }).Hint("Loads by itself about 15 seconds after you are in the game");
@@ -899,7 +922,7 @@ void SvPage(shvi::ui::Menu& menu, shvi::ui::Page& pg, int k) {
         s.Button("Save over this one", [this, n, k] {
             if (!SvSure("o" + std::to_string(k) + n, "PRESS AGAIN TO SAVE OVER IT")) return;
             if (k == SV_CAR) { SvData d; if (SvCarNow(d)) SvSay(SvWrite(k, n, d) ? "SAVED " + SvUp(n) : std::string("COULD NOT WRITE THE FILE")); }
-            else if (k == SV_GUN) SvGunSave(n); else SvSetSave(n);
+            else if (k == SV_GUN) SvGunSave(n); else if (k == SV_BODY) SvBodySave(n); else SvSetSave(n);
         }).Hint("Replaces it with what you have now. Press twice");
         s.Button("Rename", [this, n, k] { SvAsk(k, n); });
         s.Button("Delete", [this, n, k] {

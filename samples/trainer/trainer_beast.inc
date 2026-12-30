@@ -475,6 +475,9 @@ void BeastTick() {
         } else if (now >= b.go) b.go = now + 3000, A::TASK_GO_TO_ENTITY(b.who, b.at, -1, std::max(0.5f, m.reach * 0.6f), 2.0f);
     }
     const Feature* f = Find("player.beast");
+    static std::uint64_t offSaid = 0;
+    if (f && !f->on && now > offSaid + 15000 && !gcUp_ && !searching_ && Valid(ctx_.ped) && !ctx_.inVehicle && mny::GameFocused() && !(hkMenu_ && hkMenu_->IsOpen()) && mny::FireHeld(mny::ReadPad()) && BeastName(ctx_.ped) && !AgOn())
+        offSaid = now, WswSay("ANIMAL ATTACKS ARE SWITCHED OFF: PLAYER > CHANGE CHARACTER > ANIMALS CAN ATTACK", 6000);
     const std::string* n = f && f->on && Valid(ctx_.ped) && !ctx_.inVehicle && !A::IS_ENTITY_DEAD(ctx_.ped) ? BeastName(ctx_.ped) : nullptr;
     if (!n) { beastMe_ = Beast{}, beastDown_ = true; return; }
     if (!Same(beastMe_.who, ctx_.ped)) {
@@ -488,6 +491,7 @@ void BeastTick() {
     if (beastMe_.hit && now >= beastMe_.hit) BeastHit(beastMe_, *n);
     if (gcUp_ || searching_ || GcMenuUp(now)) { beastDown_ = true; beastMe_.wait = 0; BeastWalkStop(); return; }
     if (!ncOn_) BeastMoveTick(*n, now); else beastWalk_.help = false;
+    if (AgOn()) { beastDown_ = true, beastHeld_ = 0, beastMe_.wait = 0; return; }
     static const std::uint32_t kHit[] = {HashName32("INPUT_ATTACK"), HashName32("INPUT_ATTACK2"), HashName32("INPUT_MELEE_ATTACK"), HashName32("INPUT_MELEE_ATTACK_LIGHT"), HashName32("INPUT_MELEE_ATTACK_HEAVY"), HashName32("INPUT_MELEE_ATTACK_ALTERNATE")};
     for (const std::uint32_t h : kHit) A::DISABLE_CONTROL_ACTION(0, h, false);
     const mny::Pad pad = mny::ReadPad();

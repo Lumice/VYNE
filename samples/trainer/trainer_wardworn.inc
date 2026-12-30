@@ -338,7 +338,12 @@ static bool ShopBought(unsigned id) { for (const auto& b : g_bought) if (b.load(
 static bool TxUnlockHook(std::uint32_t id, const std::uint8_t* flag, void* tx) {
     const bool ok = g_txUnlockOrig(id, flag, tx);
     if (wardhook::shopScreen.load(std::memory_order_relaxed)) g_bought[g_boughtAt.fetch_add(1) % std::size(g_bought)].store(id);
-    if (ok || !wardhook::shopScreen.load(std::memory_order_relaxed)) return ok;
+    if (ok) return ok;
+    if (wardhook::gunShop.load(std::memory_order_relaxed)) {
+        if (flag) for (auto& s : wardhook::gsSold) { unsigned none = 0; if (s.load(std::memory_order_relaxed) == id || s.compare_exchange_strong(none, id)) break; }
+        return true;
+    }
+    if (!wardhook::shopScreen.load(std::memory_order_relaxed)) return ok;
     g_txPassed.fetch_add(1, std::memory_order_relaxed);
     return true;
 }

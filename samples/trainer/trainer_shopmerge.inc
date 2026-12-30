@@ -283,6 +283,7 @@ static const std::vector<MechGroup>& MechGroups() {
 constexpr std::uint32_t kMechCustom = 0x5EAD2000u;
 constexpr std::uint32_t kMechTab = 0x5EAD0000u, kMechGroup = 0x5EAD1000u, kKindSlot = 0xF797A3D8u, kKindTab = 0x5AB69BD4u, kKindGroup = 0xB9FDE434u, kKindTiles = 0x89BA4F9Au;
 #include "trainer_mechsects.inc"
+#include "trainer_mechforeign_data.inc"
 constexpr std::uint32_t kMechList = 0x5EAE0000u, kMechSect = 0x5EAF0000u, kKindSect = 0x70734FA0u;
 constexpr int kMechSectsN = sizeof(kMechSects) / sizeof(kMechSects[0]);
 static std::atomic<bool> g_mechSectOn{false};
@@ -423,7 +424,14 @@ static void MechTabs(const std::unordered_map<std::uint32_t, unsigned long long>
             for (std::size_t g = 0; g < MechGroups().size(); ++g) g_mechText.emplace(kMechGroup + static_cast<std::uint32_t>(g), TextEntry{vt, MechGroups()[g].title});
             for (int s = 0; s < kMechSectsN; ++s) for (int k = 0; k < kMechSects[s].n; ++k) g_mechText.emplace(kMechSect + static_cast<std::uint32_t>(s * 256 + k), TextEntry{vt, kMechSects[s].names[k]});
             g_mechText.emplace(kMechCustom, TextEntry{vt, "Custom"});
-            g_mechText.emplace(kMechCustom + 1, TextEntry{vt, "Max Out Vehicle"});
+            for (std::uint32_t t = 0; t < std::size(kMechBtnTabs); ++t) g_mechText.emplace(kMechCustom + 1 + t, TextEntry{vt, kMechBtnTabs[t]});
+            for (std::uint32_t g = 0; g < std::size(kForGroups); ++g) g_mechText.emplace(kForGroup + g, TextEntry{vt, kForGroups[g]});
+            for (std::uint32_t t = 0; t < std::size(kForTabs); ++t) {
+                g_mechText.emplace(kForTab + t, TextEntry{vt, kForTabs[t].title});
+                g_mechText.emplace(kForSect + t * 256u + kForGoneSect, TextEntry{vt, "Remove"});
+                g_mechText.emplace(kForTabs[t].slot, TextEntry{vt, kForTabs[t].one});
+                for (int i = kForTabs[t].first; i < kForTabs[t].first + kForTabs[t].n; ++i) g_mechText.emplace(kForSect + t * 256u + kForParts[i].donor, TextEntry{vt, kForDonors[kForParts[i].donor]});
+            }
             g_mechTextOn.store(true, std::memory_order_release);
         }
         int nOwn = 0;
@@ -473,10 +481,33 @@ static void MechTabs(const std::unordered_map<std::uint32_t, unsigned long long>
             more[p->second].push_back(MechNode(kinds[kKindGroup], kMechGroup + static_cast<std::uint32_t>(g), tabs[g])), ++nGroups;
         }
         if (const auto perf = byHash.find(0x784F9A50u), top = byHash.find(0x3CCEB8F5u); perf != byHash.end() && top != byHash.end()) {
-            CatNode* lf = MechNode(kinds[kKindSlot], kMechList | 0xFF00u, {});
-            const std::uint32_t plates = 0xA239AC32u;
-            std::memcpy(lf->meta + 8, &plates, 4);
-            more[top->second].push_back(MechNode(perf->second, kMechCustom, {MechNode(kinds[kKindTab], kMechCustom + 1, {lf})}));
+            const auto leaf = [&](std::uint32_t list, std::uint32_t slot) { CatNode* lf = MechNode(kinds[kKindSlot], list, {}); std::memcpy(lf->meta + 8, &slot, 4); return lf; };
+            const auto buttons = [&](std::uint32_t t) { return MechNode(kinds[kKindTab], kMechCustom + 1 + t, {leaf(kMechList | 0xFF00u | t, 0xA239AC32u)}); };
+            std::vector<CatNode*> all{buttons(0), buttons(4)};
+            int nFor = 0;
+            for (std::uint32_t g = 0; g < std::size(kForGroups); ++g) {
+                std::vector<CatNode*> in;
+                const bool guns = g + 1 == std::size(kForGroups);
+                if (guns) in = {buttons(1), buttons(2)};
+                for (std::uint32_t t = 0; g_mechSectOn.load() && kinds.count(kKindSect) && kinds.count(kKindTiles) && t < std::size(kForTabs); ++t) {
+                    if (kForTabs[t].group != static_cast<int>(g)) continue;
+                    std::vector<CatNode*> cars{MechNode(kinds[kKindSect], kForSect + t * 256u + kForGoneSect, {leaf(kMechList | 0xFF00u | (kForGone + t), 0xA239AC32u)})};
+                    int was = -1;
+                    for (int i = kForTabs[t].first; i < kForTabs[t].first + kForTabs[t].n; ++i) {
+                        const int d = kForParts[i].donor;
+                        if (d == was) continue;
+                        was = d, ++nFor;
+                        cars.push_back(MechNode(kinds[kKindSect], kForSect + t * 256u + static_cast<std::uint32_t>(d), {leaf(kForList + t * 256u + static_cast<std::uint32_t>(d), kForTabs[t].slot)}));
+                    }
+                    in.push_back(MechNode(kinds[kKindTiles], kForTab + t, cars));
+                }
+                if (!in.empty()) all.push_back(MechNode(kinds[kKindGroup], kForGroup + g, in));
+            }
+            all.push_back(buttons(3));
+            more[top->second].push_back(MechNode(perf->second, kMechCustom, all));
+            char cb[110];
+            std::snprintf(cb, sizeof(cb), "trainer: mechanic custom: %zu entries, %d sections of other cars", all.size(), nFor);
+            LogLine(cb);
         }
         for (auto& m : more) {
             CatNode* to = m.first;

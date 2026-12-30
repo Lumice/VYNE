@@ -27,12 +27,13 @@ const unsigned char* g_title = nullptr;
 float* __fastcall ColourBox(unsigned char* map, float* out, unsigned tile) {
     const unsigned char* const from = static_cast<const unsigned char*>(_ReturnAddress());
     float* const r = g_box(map, out, tile);
-    if ((from != g_title + 0x00BDAD9Au && from != g_title + 0x00BDADFCu) || !wardhook::seaClear.load(std::memory_order_acquire) || wardhook::seaLandMaps.load() || !map || !r) return r;
+    if ((from != g_title + 0x00BDAD9Au && from != g_title + 0x00BDADFCu) || !wardhook::seaClear.load(std::memory_order_acquire) || (wardhook::seaLandMaps.load() && !wardhook::seaCoast.load()) || !map || !r) return r;
     const float w = static_cast<float>(*reinterpret_cast<const unsigned*>(map + 0xF0)), h = static_cast<float>(*reinterpret_cast<const unsigned*>(map + 0xF4));
     const float* const mid = reinterpret_cast<const float*>(map + 0x110);
     if (!(w > 1.0f && w < 1.0e6f && h > 1.0f && h < 1.0e6f)) return r;
     constexpr float kWide = 1.0e9f;
-    const float kBeachX = wardhook::seaTintX.load(), kBeachY = wardhook::seaTintY.load();
+    const bool coast = wardhook::seaCoast.load();
+    const float kBeachX = coast ? -5328.0f : wardhook::seaTintX.load(), kBeachY = coast ? -240.0f : wardhook::seaTintY.load();
     const float u = (kBeachX - mid[0]) / w + 0.5f, v = (kBeachY - mid[1]) / h + 0.5f;
     if (!(u > 0.0f && u < 1.0f && v > 0.0f && v < 1.0f)) return r;
     static std::atomic<int> said{0};
