@@ -117,9 +117,10 @@ void FcLetGo(std::uint64_t now) {
         FcBlock(true);
         fcRest_ = 0, fcFreeEnd_ = now + 1000;
         fcWalkEnd_ = now + 20000, fcWalkTry_ = 0, fcWalkAt_ = 0;
-        Log("trainer: free camera: you can move again");
+        if (there) FrzSet(fcRestWho_, false);
+        Log("trainer: free camera: you can move again, held by " + (there ? FrzWho(fcRestWho_) : std::string("nobody")));
     }
-    if (there) A::FREEZE_ENTITY_POSITION(fcRestWho_, false);
+    if (there) FrzSet(fcRestWho_, false);
     if (now >= fcFreeEnd_) fcFreeEnd_ = 0, fcRestWho_ = fcRestPed_ = Ref{};
 }
 void FcEnd() {
@@ -211,7 +212,7 @@ void FcTick(Ctx& c, Feature& f) {
         }
         fc_.on = true, fc_.held = c.Target();
         fc_.who = c.ped, fc_.from = fc_.pos, fcFreeEnd_ = 0;
-        A::FREEZE_ENTITY_POSITION(fc_.held, true);
+        FrzSet(fc_.held, true);
         FcStand(c, now), FcListen(true), fcWheel_ = 0, fcPadWas_ = 0, fcBtn_ = 0xFFFFu, fcOut_ = false;
         char b[90]; std::snprintf(b, sizeof(b), "trainer: free camera: on, handle %d, after %llu ms", leoCam_, static_cast<unsigned long long>(now - fc_.asked)); Log(b);
         fc_.asked = now;
@@ -302,9 +303,9 @@ void FcTick(Ctx& c, Feature& f) {
 }
 void FcStand(Ctx& c, std::uint64_t now) {
     if (Valid(c.ped) && !Same(c.ped, fc_.who)) {
-        if (A::DOES_ENTITY_EXIST(fc_.held)) A::FREEZE_ENTITY_POSITION(fc_.held, false);
+        if (A::DOES_ENTITY_EXIST(fc_.held)) FrzSet(fc_.held, false);
         fc_.who = c.ped, fc_.held = c.Target(), fc_.task = 0;
-        A::FREEZE_ENTITY_POSITION(fc_.held, true);
+        FrzSet(fc_.held, true);
     }
     if (fc_.task > 1 && now < fc_.task) return;
     if (c.inVehicle || !Valid(c.ped) || !exists_("TASK_STAND_STILL") || !exists_("CLEAR_PED_TASKS") || (exists_("IS_PED_SWIMMING") && A::IS_PED_SWIMMING(c.ped)) || (exists_("IS_ENTITY_IN_AIR") && A::IS_ENTITY_IN_AIR(c.ped))) return;
@@ -338,9 +339,9 @@ void FcAfter(std::uint64_t now) {
     if (now < fcWalkAt_ + 1000) return;
     fcWalkAt_ = 0, ++fcWalkTry_;
     const float lr = exists_("GET_CONTROL_NORMAL") ? A::GET_CONTROL_NORMAL(0, HashName32("INPUT_MOVE_LR")) : 9.0f, ud = exists_("GET_CONTROL_NORMAL") ? A::GET_CONTROL_NORMAL(0, HashName32("INPUT_MOVE_UD")) : 9.0f;
-    char b[200]; std::snprintf(b, sizeof(b), "trainer: free camera: you do not walk (try %d): frozen %d, the game reads the keys as %.2f %.2f, stood still by %s", fcWalkTry_,
-                               exists_("_IS_ENTITY_FROZEN") ? static_cast<int>(A::_IS_ENTITY_FROZEN(ctx_.ped)) : -1, lr, ud, fcWalkTry_ == 1 ? "a job? ended again" : "something else: all jobs ended"); Log(b);
-    A::FREEZE_ENTITY_POSITION(ctx_.ped, false);
+    char b[260]; std::snprintf(b, sizeof(b), "trainer: free camera: you do not walk (try %d): frozen %d (by %s), the game reads the keys as %.2f %.2f, stood still by %s", fcWalkTry_,
+                               exists_("_IS_ENTITY_FROZEN") ? static_cast<int>(A::_IS_ENTITY_FROZEN(ctx_.ped)) : -1, FrzWho(ctx_.ped).c_str(), lr, ud, fcWalkTry_ == 1 ? "a job? ended again" : "something else: all jobs ended"); Log(b);
+    FrzSet(ctx_.ped, false);
     if (fcWalkTry_ == 1 && exists_("CLEAR_PED_TASKS")) A::CLEAR_PED_TASKS(ctx_.ped, true, false);
     if (fcWalkTry_ == 2 && exists_("CLEAR_PED_TASKS_IMMEDIATELY")) A::CLEAR_PED_TASKS_IMMEDIATELY(ctx_.ped, false, true);
     FcBlock(true);
@@ -392,9 +393,9 @@ void StudioIce(std::uint64_t now) {
     if (!run && !s.hold) return;
     if (!Valid(ctx_.ped)) return;
     if (!s.hold || !Same(s.who, ctx_.ped)) {
-        if (s.hold && A::DOES_ENTITY_EXIST(s.held)) A::FREEZE_ENTITY_POSITION(s.held, false);
+        if (s.hold && A::DOES_ENTITY_EXIST(s.held)) FrzSet(s.held, false);
         s.hold = true, s.who = ctx_.ped, s.held = ctx_.Target(), s.task = 0;
-        A::FREEZE_ENTITY_POSITION(s.held, true);
+        FrzSet(s.held, true);
     }
     if (run && !s.task && !ctx_.inVehicle && exists_("TASK_STAND_STILL") && exists_("CLEAR_PED_TASKS") && !(exists_("IS_PED_SWIMMING") && A::IS_PED_SWIMMING(ctx_.ped)) && !(exists_("IS_ENTITY_IN_AIR") && A::IS_ENTITY_IN_AIR(ctx_.ped)))
         A::TASK_STAND_STILL(ctx_.ped, -1), s.task = now;

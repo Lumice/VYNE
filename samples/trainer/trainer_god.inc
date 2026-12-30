@@ -21,7 +21,7 @@ static unsigned InvScript() {
     reinterpret_cast<char (*)(unsigned*)>(InvGame().base + 0x04F61E80u)(id);
     return id[0];
 }
-static bool InvList(const Ref& who, std::vector<unsigned>& scripts, const std::vector<unsigned>* drop = nullptr) {
+static bool InvList(const Ref& who, std::vector<unsigned>& scripts, const std::vector<unsigned>* drop = nullptr, int at = 1) {
     const InvCalls& g = InvGame();
     if (!g.ok || !Valid(who)) return false;
     void* lock = g.base + 0x0AAD44E0u;
@@ -35,7 +35,7 @@ static bool InvList(const Ref& who, std::vector<unsigned>& scripts, const std::v
     if (ent && vicat::SnapRead(&kind, reinterpret_cast<unsigned long long>(ent) + 0x30, 1) && kind == 3) {
         unsigned char* own = reinterpret_cast<unsigned char* (*)(void*)>(g.base + 0x051CCAF0u)(ent);
         struct { unsigned cap, pad; unsigned long long at; } t{};
-        if (own && vicat::SnapRead(&t, reinterpret_cast<unsigned long long>(own) + 0x28, 16) && t.cap <= 4096u) {
+        if (own && vicat::SnapRead(&t, reinterpret_cast<unsigned long long>(own) + 0x18 + at * 16ull, 16) && t.cap <= 4096u) {
             person = true;
             for (unsigned i = 0; i < t.cap; ++i) {
                 struct { signed char full[16]; unsigned key[16][2]; } b{};
@@ -43,7 +43,7 @@ static bool InvList(const Ref& who, std::vector<unsigned>& scripts, const std::v
                 for (int k = 0; k < 16; ++k) if (b.full[k] >= 0 && b.key[k][1] == 0x48391B87u) scripts.push_back(b.key[k][0]);
             }
             if (drop) for (const unsigned s : *drop) if (std::find(scripts.begin(), scripts.end(), s) != scripts.end())
-                reinterpret_cast<void (*)(void*, int, unsigned long long)>(g.base + 0x019D0A70u)(own + 0x10, 1, s | 0x48391B87ull << 32);
+                reinterpret_cast<void (*)(void*, int, unsigned long long)>(g.base + 0x019D0A70u)(own + 0x10, at, s | 0x48391B87ull << 32);
         }
     }
     reinterpret_cast<void (*)(void*)>(g.base + 0x04D9DAB0u)(lock);
@@ -62,6 +62,30 @@ static void InvSet(const Ref& who, bool on) {
         return;
     }
     invMarks_.erase(std::remove_if(invMarks_.begin(), invMarks_.end(), [&](const InvMark& m) { return Same(m.who, who); }), invMarks_.end());
+}
+inline static std::vector<InvMark> frzMarks_;
+static void FrzSet(const Ref& who, bool on) {
+    std::vector<unsigned> has, mine;
+    for (const InvMark& m : frzMarks_) if (Same(m.who, who)) mine.push_back(m.script);
+    if (!InvList(who, has, on ? nullptr : &mine, 0)) { A::FREEZE_ENTITY_POSITION(who, on); return; }
+    if (on) {
+        for (const unsigned s : mine) if (std::find(has.begin(), has.end(), s) != has.end()) return;
+        const unsigned s = InvScript();
+        const bool theirs = std::find(has.begin(), has.end(), s) != has.end();
+        A::FREEZE_ENTITY_POSITION(who, true);
+        if (!theirs && std::find(mine.begin(), mine.end(), s) == mine.end()) frzMarks_.push_back({who, s});
+        if (frzMarks_.size() > 400) frzMarks_.erase(frzMarks_.begin(), frzMarks_.begin() + 200);
+        return;
+    }
+    if (mine.empty()) A::FREEZE_ENTITY_POSITION(who, false);
+    frzMarks_.erase(std::remove_if(frzMarks_.begin(), frzMarks_.end(), [&](const InvMark& m) { return Same(m.who, who); }), frzMarks_.end());
+}
+static std::string FrzWho(const Ref& who) {
+    std::vector<unsigned> has;
+    if (!InvList(who, has, nullptr, 0)) return "?";
+    std::string s;
+    for (const unsigned id : has) s += (s.empty() ? "" : " ") + std::to_string(id);
+    return s.empty() ? "nobody" : "script " + s;
 }
 Ref invPed_{};
 std::uint64_t invAt_ = 0;

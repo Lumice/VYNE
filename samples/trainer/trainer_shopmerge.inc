@@ -284,16 +284,41 @@ constexpr std::uint32_t kMechCustom = 0x5EAD2000u;
 constexpr std::uint32_t kMechTab = 0x5EAD0000u, kMechGroup = 0x5EAD1000u, kKindSlot = 0xF797A3D8u, kKindTab = 0x5AB69BD4u, kKindGroup = 0xB9FDE434u, kKindTiles = 0x89BA4F9Au;
 #include "trainer_mechsects.inc"
 #include "trainer_mechforeign_data.inc"
+#include "trainer_mechforeign_names.inc"
 constexpr std::uint32_t kMechList = 0x5EAE0000u, kMechSect = 0x5EAF0000u, kKindSect = 0x70734FA0u;
 constexpr int kMechSectsN = sizeof(kMechSects) / sizeof(kMechSects[0]);
 static std::atomic<bool> g_mechSectOn{false};
 static int MechSectTab(std::uint32_t slot) { for (int i = 0; i < kMechSectsN; ++i) if (kMechSects[i].slot == slot) return i; return -1; }
 static std::atomic<const std::vector<unsigned>*> g_mechSlots{nullptr};
 static bool MechTabSlot(unsigned slot) {
+    if (!wardhook::mechMine.load(std::memory_order_relaxed)) return false;
     const auto* v = g_mechSlots.load(std::memory_order_acquire);
     return v && std::binary_search(v->begin(), v->end(), slot);
 }
-static bool MechOpened() { return g_mechSlots.load(std::memory_order_acquire) != nullptr; }
+static bool MechOpened() { return wardhook::mechMine.load(std::memory_order_relaxed) && g_mechSlots.load(std::memory_order_acquire) != nullptr; }
+struct MechKept { CatNode* n; CatNode own, full; };
+static std::vector<MechKept> g_mechKept;
+static bool g_mechFull = true;
+static void MechTreeSet(bool full) {
+    if (full == g_mechFull) return;
+    g_mechFull = full;
+    int n = 0;
+    for (const MechKept& e : g_mechKept) {
+        CatNode* c = e.n;
+        const CatNode &from = full ? e.own : e.full, &to = full ? e.full : e.own;
+        if (!Readable(c, sizeof(CatNode)) || c->hash != from.hash || c->kids != from.kids) continue;
+        c->nk = std::min(from.nk, to.nk);
+        std::atomic_thread_fence(std::memory_order_release);
+        std::memcpy(c->meta, to.meta, 4);
+        c->kids = to.kids;
+        std::atomic_thread_fence(std::memory_order_release);
+        c->nk = to.nk, c->ck = to.ck, ++n;
+    }
+    char b[120];
+    std::snprintf(b, sizeof(b), "trainer: mechanic tabs: %s (%d of %zu lists)", full ? "VYNE's in" : "the game's own", n, g_mechKept.size());
+    LogLine(b);
+}
+static void MechTree(bool on) { std::lock_guard<std::mutex> lk(g_mx); MechTreeSet(on); }
 static std::size_t MechGroupOf(const char* label) {
     std::size_t g = 0;
     for (; g < MechGroups().size(); ++g) for (const char* w : MechGroups()[g].words) if (std::strstr(label, w)) return g;
@@ -372,12 +397,14 @@ static int MechSplitOwn(CatNode* n, int depth, const CatNode* slotKind, const Ca
         const int st = with ? -1 : MechSectTab(leaf->hash);
         if (st < 0) return 0;
         const auto kids = MechSections(st, slotKind, sectKind, leaf, nullptr);
+        const CatNode was = *n;
         auto** ka = new CatNode*[kids.size()];
         std::copy(kids.begin(), kids.end(), ka);
         std::memcpy(n->meta, &kKindTiles, 4);
         n->kids = ka;
         std::atomic_thread_fence(std::memory_order_release);
         n->nk = n->ck = static_cast<std::uint16_t>(kids.size());
+        g_mechKept.push_back({n, was, *n});
         return 1;
     }
     int c = 0;
@@ -424,6 +451,7 @@ static void MechTabs(const std::unordered_map<std::uint32_t, unsigned long long>
             for (std::size_t g = 0; g < MechGroups().size(); ++g) g_mechText.emplace(kMechGroup + static_cast<std::uint32_t>(g), TextEntry{vt, MechGroups()[g].title});
             for (int s = 0; s < kMechSectsN; ++s) for (int k = 0; k < kMechSects[s].n; ++k) g_mechText.emplace(kMechSect + static_cast<std::uint32_t>(s * 256 + k), TextEntry{vt, kMechSects[s].names[k]});
             g_mechText.emplace(kMechCustom, TextEntry{vt, "Custom"});
+            g_mechText.emplace(kPlateTop, TextEntry{vt, "License Plate"}), g_mechText.emplace(kPlateTab, TextEntry{vt, "All Plates"});
             for (std::uint32_t t = 0; t < std::size(kMechBtnTabs); ++t) g_mechText.emplace(kMechCustom + 1 + t, TextEntry{vt, kMechBtnTabs[t]});
             for (std::uint32_t g = 0; g < std::size(kForGroups); ++g) g_mechText.emplace(kForGroup + g, TextEntry{vt, kForGroups[g]});
             for (std::uint32_t t = 0; t < std::size(kForTabs); ++t) {
@@ -504,6 +532,10 @@ static void MechTabs(const std::unordered_map<std::uint32_t, unsigned long long>
                 if (!in.empty()) all.push_back(MechNode(kinds[kKindGroup], kForGroup + g, in));
             }
             all.push_back(buttons(3));
+            if (g_mechSectOn.load() && kinds.count(kKindSect) && kinds.count(kKindTiles)) {
+                std::vector<CatNode*> plates{MechNode(kinds[kKindTiles], kPlateTab, MechSections(kMechSectsN - 1, kinds[kKindSlot], kinds[kKindSect], nullptr, nullptr)), buttons(5)};
+                more[top->second].push_back(MechNode(perf->second, kPlateTop, plates));
+            }
             more[top->second].push_back(MechNode(perf->second, kMechCustom, all));
             char cb[110];
             std::snprintf(cb, sizeof(cb), "trainer: mechanic custom: %zu entries, %d sections of other cars", all.size(), nFor);
@@ -511,6 +543,7 @@ static void MechTabs(const std::unordered_map<std::uint32_t, unsigned long long>
         }
         for (auto& m : more) {
             CatNode* to = m.first;
+            const CatNode was = *to;
             const std::size_t n = to->nk + m.second.size();
             auto** ka = new CatNode*[n];
             std::copy(to->kids, to->kids + to->nk, ka);
@@ -518,6 +551,7 @@ static void MechTabs(const std::unordered_map<std::uint32_t, unsigned long long>
             to->kids = ka;
             std::atomic_thread_fence(std::memory_order_release);
             to->nk = to->ck = static_cast<std::uint16_t>(n);
+            g_mechKept.push_back({to, was, *to});
         }
         char b[180];
         std::snprintf(b, sizeof(b), "trainer: mechanic new tabs: catalogue %08X: %d tabs in %d new groups, %d sections, %d of the game's own tabs split (it had %zu slots)", root, nTabs, nGroups, nSects, nOwn, slots.size() - nTabs);
@@ -537,7 +571,10 @@ static void ShopMerge(const std::unordered_map<std::uint32_t, unsigned long long
         }
     }
     CatTreeDump(cat);
+    MechTreeSet(true);
     MechTabs(cat);
+    wardhook::mechTree = &MechTree;
+    MechTreeSet(wardhook::mechMine.load());
     if (off) return;
     const auto top = [&](std::uint32_t h) -> std::vector<CatNode*> {
         const auto it = cat.find(h);

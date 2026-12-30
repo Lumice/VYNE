@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.5
+
+*New*
+- **Tested on Warp** 0.1.5, and the Windows installer knows it: give it the folder that has `Play.exe` in it.
+- **My own cars** and **My own guns**: everything the game keeps as yours, with a way to remove each one. A car you own can also be spawned from the list, with its own look and plate.
+- **License Plate tab in the mechanic menu**, with every plate in the game. When you type the plate text you see it change on the back of the car.
+- **Driving, redone**: speeds in km/h, horn boost with its own strength, car jump on the handbrake, and real car guns that you pick in the weapon wheel.
+- **Save the driving options per car**: they come on by themselves when you get in.
+- **Refuel** and **Repair (keep deformation)**.
+- **Pay 'n' Spray takes any vehicle**, next to Any mechanic takes any vehicle.
+- **Add to Buck Me**: puts money on your Buck Me account.
+- 2 new quick commands: `owngun` and `buckme`.
+
+*Changed*
+- **Guns from the menu are only borrowed**, so they no longer fill up the guns you own. **Make the gun in my hand my own** keeps one, and **Keep guns you find** keeps the ones you pick up in the game.
+- **Parts from other cars** fit much better, have real names, and show on the car while you go through them. Only **Apply** keeps a part, and the same button then says **Remove**.
+- Normal mechanics sell what the game gives them. Everything is unlocked only in your own mechanic menu.
+- Save & Load is now in Misc. The Tuning page is gone: its switches are in Vehicle Options, and the rest is in the mechanic menu.
+- While the menu is open, the arrow keys and the D-pad only move the menu.
+
+*Fixed*
+- Saved cars could be missing from the list, and settings were not saved by themselves.
+- A second spoiler, a truck bed or a turret could appear on a car while you looked through parts, and some parts could not be taken off.
+- Freecam2 could leave you stuck after you switched it off.
+- Police did not come back after you switched Never wanted off.
+- Every car said it had no tracker. Now only cars from the menu and cars you cleaned have none.
+- Spawning a vehicle could be refused in busy places.
+- Allow stealing cars unlocked every car on the map. Now it is only near safehouses.
+- With Allow weapons anywhere off, a gun could stay in your hands near a safehouse.
+- Pointing at a gun in the wheel and letting go now equips it.
+- `delveh` now also removes the vehicle you are in.
+
+*Linux*
+- Port 1.0.5-pengvin.1 with all of the above except the Warp part, which is for Windows.
+
 ## 1.0.4
 
 *New*

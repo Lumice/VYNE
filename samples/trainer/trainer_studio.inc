@@ -386,6 +386,68 @@ void OwnFind() {
         busy.store(false);
     }).detach();
 }
+int OwnListRows(unsigned long long list, std::vector<std::array<unsigned char, 16>>& out) {
+    unsigned long long rows = 0;
+    std::uint32_t n = 0, len = 0, each = 0;
+    if (!vicat::Plausible(list) || !vicat::SnapRead(&rows, list + 8, 8) || !vicat::SnapRead(&n, list + 0x10, 4) || !n) return 0;
+    if (n > 500 || !vicat::Plausible(rows) || !vicat::SnapRead(&len, rows + 8, 4) || !vicat::SnapRead(&each, rows + 0x10, 4) || each != 64 || len < n) return -1;
+    for (std::uint32_t i = 0; i < n; ++i) {
+        std::array<unsigned char, 16> g{};
+        if (!vicat::SnapRead(g.data(), rows + 0x28 + 64ull * i, 16)) return -1;
+        if (g != std::array<unsigned char, 16>{} && std::find(out.begin(), out.end(), g) == out.end()) out.push_back(g);
+    }
+    return static_cast<int>(n);
+}
+int OwnListNow(GsTurn& turn, unsigned long long story, unsigned long long p08, unsigned long long keep, unsigned long long type) {
+    alignas(16) static std::uint64_t cell[4];
+    std::vector<std::array<unsigned char, 16>> all;
+    int got[2] = {};
+    unsigned who = 0;
+    if (!p08 || !GsIs(keep, type) || !vicat::SnapRead(&who, keep + 0x124, 4) || !who) return -3;
+    for (int k = 0; k < 2; ++k) {
+        std::memset(cell, 0, sizeof(cell));
+        std::uint64_t out = 0;
+        const std::uint64_t a[4] = {keep, who, reinterpret_cast<std::uint64_t>(&cell[0]), 0};
+        if (!GsCall(turn.base, turn.thr, story, 0x04C5B7u, 4, a, &out) || !(out & 0xFF) || !vicat::Plausible(cell[0])) return -4;
+        const std::uint64_t f[2] = {cell[0], reinterpret_cast<std::uint64_t>(&cell[2])};
+        if (!GsCall(turn.base, turn.thr, p08, k ? 0x06E7FEu : 0x612FC3u, 2, f, &out)) return -4;
+        got[k] = OwnListRows(cell[2], all);
+    }
+    char b[120]; std::snprintf(b, sizeof(b), "trainer: your cars: the game lists %d and %d, %zu different", got[0], got[1], all.size()); shvi::api()->log(b);
+    if (got[0] < 0 || got[1] < 0) return -5;
+    { std::lock_guard<std::mutex> l(wardhook::ownMu); wardhook::ownCars = std::move(all); }
+    return 2;
+}
+std::uint32_t OwnLookOf(std::uint32_t look) {
+    unsigned long long size = 0, list = 0, p = 0;
+    unsigned char* base = vicat::TitleBase(&size);
+    std::uint32_t n = 0, v[3] = {};
+    const auto at = reinterpret_cast<unsigned long long>(base);
+    if (!base || size < 0xA4B9C38u || !vicat::QuietRead(&n, at + 0xA4B9C2Cu, 4) || !n || n > 4000 || !vicat::QuietRead(&list, at + 0xA4B9C30u, 8) || !vicat::Plausible(list)) return 0;
+    for (std::uint32_t i = 0; i < n; ++i)
+        if (vicat::QuietRead(&p, list + 8ull * i, 8) && vicat::Plausible(p) && vicat::QuietRead(v, p + 0x10, 12) && v[0] == look) return v[2];
+    return 0;
+}
+bool OwnLookGet(std::uint32_t look, std::uint32_t& car, std::vector<unsigned>& parts, char plate[9]) {
+    unsigned long long size = 0, list = 0, p = 0, data = 0;
+    unsigned char* base = vicat::TitleBase(&size);
+    std::uint32_t n = 0, v[7] = {};
+    const auto at = reinterpret_cast<unsigned long long>(base);
+    if (!look || !base || size < 0xA4B9C38u || !vicat::QuietRead(&n, at + 0xA4B9C2Cu, 4) || !n || n > 4000 || !vicat::QuietRead(&list, at + 0xA4B9C30u, 8) || !vicat::Plausible(list)) return false;
+    for (std::uint32_t i = 0; i < n; ++i) {
+        if (!vicat::QuietRead(&p, list + 8ull * i, 8) || !vicat::Plausible(p) || !vicat::QuietRead(v, p + 0x10, 24) || v[0] != look) continue;
+        car = v[3];
+        if (v[5] && v[5] <= 600 && v[5] <= v[4] && vicat::QuietRead(&data, p + 0x28, 8) && vicat::Plausible(data)) {
+            parts.resize(v[5]);
+            if (!vicat::QuietRead(parts.data(), data, 4ull * v[5])) parts.clear();
+        }
+        std::memset(plate, 0, 9);
+        if (!vicat::QuietRead(plate, p + 0x60, 8)) plate[0] = 0;
+        for (int k = 0; k < 8; ++k) if (plate[k] && !((plate[k] >= 'A' && plate[k] <= 'Z') || (plate[k] >= '0' && plate[k] <= '9') || plate[k] == ' ')) { plate[0] = 0; break; }
+        return true;
+    }
+    return false;
+}
 void OwnAsk(void* ctx) {
     static std::atomic<std::uint32_t> last{0};
     if (last.exchange(GetTickCount()) == GetTickCount()) return;
@@ -396,6 +458,12 @@ void OwnAsk(void* ctx) {
     static constexpr std::uint32_t kHomes[] = {0x03A8C82Au, 0x242F09FBu, 0x6A1E2FA5u, 0xBAAAE931u, 0xD6B5E984u, 0xDF585731u, 0xE1C83441u, 0xEB56E815u, 0x007845B8u, 0x0190D798u, 0x5C495342u, 0x5CB1C6EBu, 0xA59CC17Fu};
     alignas(16) static std::uint64_t cell[8];
     const unsigned long long story = MechProgram(0x0E8E47D1u), p08 = MechProgram(0x08D17348u), keep = wardhook::ownObj.load(), type = vicat::VmType(story, 0x4D1);
+    if (wardhook::ownList.load()) {
+        const int rc = OwnListNow(turn, story, p08, keep, type);
+        turn.End();
+        wardhook::ownDone.store(rc);
+        return;
+    }
     unsigned who = 0;
     int homes = 0, full = 0, done = 0;
     char b[170];

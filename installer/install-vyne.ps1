@@ -18,6 +18,17 @@ function Find-Lmb([string]$path) {
         if ($d -and [IO.File]::Exists((Join-Path $d 'larp_runtime.dll')) -and ([IO.File]::Exists((Join-Path $d 'larp-launcher.exe')) -or [IO.File]::Exists((Join-Path $d 'larp.exe')))) { return (Get-Item -LiteralPath $d).FullName }
     }
 }
+function Find-Warp([string]$path) {
+    $dir = "$path".Trim().Trim('"')
+    if ([IO.File]::Exists($dir)) { $dir = Split-Path $dir }
+    foreach ($d in $dir, $(if ($dir) { Split-Path $dir })) {
+        if ($d -and [IO.File]::Exists((Join-Path $d 'bin\warp_game.dll'))) {
+            $data = if ($env:WARP_HOME) { $env:WARP_HOME } else { Join-Path $env:LOCALAPPDATA 'warp-hustler' }
+            return (Join-Path $data 'program')
+        }
+        if ($d -and [IO.File]::Exists((Join-Path $d 'warp_game.dll')) -and [IO.File]::Exists((Join-Path $d 'warp-game.exe'))) { return (Get-Item -LiteralPath $d).FullName }
+    }
+}
 function Find-Vise([string]$dir) {
     if ([IO.File]::Exists((Join-Path $dir 'vise_core.dll')) -and [IO.File]::Exists((Join-Path $dir 'xinput1_4.dll'))) { $dir }
 }
@@ -43,13 +54,21 @@ function Invoke-Vise([string]$what, [string]$dir) {
 if (-not [IO.File]::Exists((Join-Path $vise 'Install-VISE.cmd'))) { Stop-Install 'The vise folder is missing. Unzip the whole download, then run this again.' }
 if (-not $Folder -and $NoPrompt) { Stop-Install 'The folder of your emulator is needed: -Folder "<folder>"' }
 $lmb = Find-Lmb $Folder
+$warp = if (-not $lmb) { Find-Warp $Folder }
+if ($warp) { $lmb = $warp }
 if ($lmb) { $Folder = $lmb }
 else {
-    if (-not $Folder) { Write-Host 'LMB (Larp More Better): if it is not in the list, paste the folder that has larp-launcher.exe in it.' -ForegroundColor Cyan }
+    if (-not $Folder) {
+        Write-Host 'LMB (Larp More Better): if it is not in the list, paste the folder that has larp-launcher.exe in it.' -ForegroundColor Cyan
+        Write-Host 'Warp: paste the folder that has Play.exe in it.' -ForegroundColor Cyan
+    }
     $Folder = Find-Emulator $Folder $(if ($Uninstall) { 'uninstall' } else { 'install' })
     $lmb = Find-Lmb $Folder
+    $warp = if (-not $lmb) { Find-Warp $Folder }
+    if ($warp) { $lmb = $warp }
     if ($lmb) { $Folder = $lmb }
 }
+if ($warp -and -not [IO.File]::Exists((Join-Path $warp 'warp-game.exe'))) { Stop-Install 'Warp is not set up yet. Start the game with it once, close it, then run this again.' }
 $sub = if ($lmb) { 'mods' } else { 'plugins' }
 if (-not $Folder) { Stop-Install 'No emulator folder was picked, so nothing was changed.' }
 if (-not (Test-Emulator $Folder)) { Stop-Install "There is no emulator .exe in $Folder" }
@@ -83,7 +102,7 @@ foreach ($f in (Join-Path $from 'VYNE.asi'), (Join-Path $from 'VYNE\shvi_core.dl
 $added = $false
 if ($lmb) {
     if ([IO.File]::Exists((Join-Path $lmb 'mods\vyne-loader.txt'))) { Stop-Install 'VYNE already runs here through mods\vyne-loader.txt, so nothing was changed.' }
-    Write-Host 'This is LMB: VYNE goes in its mods folder. VISE is not needed.'
+    Write-Host "This is $(if ($warp) { 'Warp' } else { 'LMB' }): VYNE goes in its mods folder. VISE is not needed."
 }
 elseif ($at) { Write-Host "VISE is already there ($at), so it stays as it is." }
 else {
@@ -131,6 +150,7 @@ $hooks = @('mods\ViceHook.dll', 'bin\ViceHook.dll' | ForEach-Object { Join-Path 
 if ($hooks -and -not $lmb) { Write-Host "Another ViceHook is in $($hooks -join ', '). Move it out if the game crashes: VISE has its own." -ForegroundColor Yellow }
 Write-Host ''
 Write-Host 'Done. Start the game the way you always do and press F4 to open VYNE.' -ForegroundColor Green
-if ($lmb) { Write-Host 'In the LMB launcher, leave Clean Session off: it starts the game without mods.' -ForegroundColor Green }
+if ($warp) { Write-Host 'In Warp, Play with mods has to be on (button Mods on the Play page).' -ForegroundColor Green }
+elseif ($lmb) { Write-Host 'In the LMB launcher, leave Clean Session off: it starts the game without mods.' -ForegroundColor Green }
 Write-Host "If the menu does not open, look at start.log and shvi.log in $(Join-Path $at "$sub\VYNE")"
 exit 0

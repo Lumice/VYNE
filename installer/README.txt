@@ -9,6 +9,9 @@ WINDOWS
 LMB (LarpMoreBetter): pick the folder that has larp-launcher.exe in it. VYNE goes in its mods folder.
 In the LMB launcher, leave Clean Session off, because it starts the game without mods.
 
+WARP: start the game with Warp once first. Then paste the folder that has Play.exe in it.
+VYNE goes in %LOCALAPPDATA%\warp-hustler\program\mods. In Warp, Play with mods has to be on.
+
 LINUX (PengVIn 0.3.2 or newer)
 1. Unzip everything and close the game.
 2. Open a terminal in this folder and run: bash LINUX-ONLY.sh
@@ -34,6 +37,7 @@ BY HAND
 1. Install VISE. If you have it already, leave it.
 2. Copy what is in the plugins folder here into VISE's plugins folder.
 On LMB you don't need VISE: copy VYNE.asi and the VYNE folder from plugins into LMB's mods folder.
+On Warp the same, into %LOCALAPPDATA%\warp-hustler\program\mods.
 Linux: copy the folder pengvin/vyne into PengVIn's mods folder and switch VYNE on in the launcher under Mods.
 
 Nothing goes in the GTA 6 folder. If VYNE or another trainer.asi is still in a "shvi" folder there, move it out.

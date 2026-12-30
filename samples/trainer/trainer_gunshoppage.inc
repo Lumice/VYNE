@@ -382,6 +382,7 @@ void GsGoStep(std::uint64_t now) {
             o.asked = true, o.end = now + 4000, o.at = now + 100;
             wardhook::gsOwnNew.store(true), gsOwnNewEnd_ = now + 4200;
             const int rc = WswGive(o.gun, 3);
+            OgLend(o.gun);
             std::snprintf(b, sizeof(b), "trainer: gun shop: %08X %s: the shop did not hand it over, given by VYNE -> %d", o.gun, GsGunName(o.gun, 0).c_str(), rc); Log(b);
             if (rc != 1) o.at = 0, gsOwnNewEnd_ = now;
             return;

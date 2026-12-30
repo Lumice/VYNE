@@ -141,7 +141,7 @@ bool SvRead(int k, const std::string& name, SvData& d) {
     std::fclose(f);
     return head && end;
 }
-struct SvCarJob { int stage = 0; Ref car{}; SvData d; std::size_t at = 0; std::uint64_t next = 0; std::string name; int fails = 0; std::uint64_t from = 0; };
+struct SvCarJob { int stage = 0; Ref car{}; SvData d; std::vector<unsigned> want; std::size_t at = 0; std::uint64_t next = 0; std::string name; int fails = 0; std::uint64_t from = 0; };
 SvCarJob svCar_;
 static bool SvPlateRead(mny::u64 veh, char out[9]) {
     std::memset(out, 0, 9);
@@ -234,7 +234,27 @@ void SvCarTick() {
     };
     if (j.stage == 1) {
         static unsigned cats[1024];
-        if (!j.d.parts.empty() && mny::ModCategories(v, cats, 1024) <= 0 && now - j.from < 2000) return;
+        if ((!j.d.parts.empty() || !j.want.empty()) && mny::ModCategories(v, cats, 1024) <= 0 && now - j.from < 2000) return;
+        if (!j.want.empty()) {
+            const int nc = mny::ModCategories(v, cats, 1024);
+            const auto wanted = [&](unsigned part) { return std::find(j.want.begin(), j.want.end(), part) != j.want.end(); };
+            int added = 0, extra = 0, off = 0;
+            for (int go = 0; go < 2; ++go) {
+                std::vector<unsigned> has;
+                for (int i = 0; i < nc; ++i) if (const unsigned cur = mny::ModCurrent(v, cats[i])) has.push_back(cur);
+                for (unsigned part : j.want) if (std::find(has.begin(), has.end(), part) == has.end()) added += mny::ModAdd(v, part) && go == 0;
+            }
+            std::vector<unsigned> more;
+            for (int i = 0; i < nc; ++i) {
+                const unsigned cur = mny::ModCurrent(v, cats[i]);
+                if (cur && wanted(cur)) j.d.parts.emplace_back(cats[i], cur);
+                else if (cur) more.push_back(cur);
+            }
+            extra = static_cast<int>(more.size());
+            if (extra <= 12) for (unsigned part : more) off += mny::ModRemove(v, part);
+            char t[160]; std::snprintf(t, sizeof(t), "trainer: your cars: look put on: %zu parts kept, %d put on, %zu sit, %d not on the list, %d of them off", j.want.size(), added, j.d.parts.size(), extra, off); Log(t);
+            j.want.clear();
+        }
         const int a = put(), b = put();
         if (!j.d.plate.empty()) mny::PlateText(v, j.d.plate.c_str());
         if (j.d.neon == 1) {
@@ -598,7 +618,7 @@ void SvGunTick() {
         if (now < j.until && std::any_of(j.gone.begin(), j.gone.end(), [&](const SvInst& g) { return std::any_of(body.begin(), body.end(), [&](const SvInst& b) { return b.own && !std::memcmp(b.guid, g.guid, 16); }); })) return;
         const std::vector<int> at = SvMatch(j, body, false);
         int asked = 0;
-        for (std::size_t i = 0; i < at.size(); ++i) if (!SvHave(j, at, i)) { WswGive(j.d.guns[i].hash, 1); ++asked; }
+        for (std::size_t i = 0; i < at.size(); ++i) if (!SvHave(j, at, i)) { WswGive(j.d.guns[i].hash, 1); OgLend(j.d.guns[i].hash); ++asked; }
         j.stage = 2; j.until = now + 6000; j.tries = 0;
         if (asked) { svGunSwapAt_ = now + 700; j.next = now + 50; return; }
         svGunSwapAt_ = now;
@@ -610,7 +630,7 @@ void SvGunTick() {
             if (SvHave(j, at, i)) continue;
             any = true;
             if (now < svGunSwapAt_ || j.swaps[i] >= 2) continue;
-            ++j.swaps[i]; WswGive(j.d.guns[i].hash, 2);
+            ++j.swaps[i]; OgLend(j.d.guns[i].hash); WswGive(j.d.guns[i].hash, 2);
             svGunSwapAt_ = now + 700;
         }
         if (any && now < j.until && now < svGunSwapAt_) return;
@@ -695,13 +715,13 @@ static bool SvKeep(const Feature& f) {
     auto is = [&](std::initializer_list<const char*> l) { for (const char* k : l) if (s == k) return true; return false; };
     if (f.kind == Kind::Toggle) {
         for (const char* p : {"phone.", "shop.", "cz.", "veh.door", "leo17.", "leo16.", "obj.", "body.", "fx.", "mny.anim", "guard."}) if (s.rfind(p, 0) == 0) return false;
-        return !is({"mech.anywhere", "mech.offparts", "story.skipto", "world.pause", "tp.noclip", "leo.freecam", "leo.hidehud", "leo.freehide", "leo.superman", "player.freeze", "player.autowalk",
+        return !is({"mech.anywhere", "mech.offparts", "mech.allparts", "story.skipto", "world.pause", "tp.noclip", "leo.freecam", "leo.hidehud", "leo.freehide", "leo.superman", "player.freeze", "player.autowalk",
                     "player.nocollision", "veh.handbrake", "veh.burnout", "veh.alarm", "leo.vfreeze", "mny.lock", "mny.siren", "mny.morphnpc", "weapon.fitvariant", "mny.neon",
                     "leo.indl", "leo.indr", "veh.hazards", "veh.interiorlight"});
     }
     if (s.rfind("sky.", 0) == 0) return true;
     return is({"player.maxhealth", "player.regen", "player.maxwanted", "player.alpha", "player.moverate", "player.vprun", "mny.scale", "mny.height", "mny.walk", "leo.flyspeed", "tp.flyspeed", "tp.flyrun", "tp.flylift",
-               "veh.boostspeed", "veh.accel", "veh.brakes", "veh.power", "veh.toppower", "veh.maxspeed", "veh.steerbias", "mny.grip", "mny.vgravity", "mny.lights", "mny.neoncol",
+               "veh.boostkmh", "veh.nitropower", "veh.hornpower", "veh.jumppower", "veh.accel", "veh.brakes", "veh.power", "veh.toppower", "veh.maxkmh", "veh.steerbias", "mny.grip", "mny.vgravity", "mny.lights", "mny.neoncol",
                "leo.rainbowspeed", "leo10.lift", "mny.dmgmult", "weapon.impact", "weapon.ammosize", "weapon.rapidspeed", "wep.head", "wep.enemy", "wep.rate", "wep.acc",
                "leo11.power", "leo11.reach", "world.traffic", "world.peds", "world.vpslowmo", "time.scale", "time.dayspeed", "time.hour", "time.minute", "weather.type",
                "mny.weatherint", "mny.seastate", "sea.level", "sea.speed", "mny.gravity", "leo.waves", "leo9.esprange", "leo9.espmax", "leo9.espsnap", "radar.pulse", "esp.hlcolour", "esp.hlstyle", "radar.outlinewho", "leo9.cross",
@@ -716,7 +736,7 @@ std::string svAutoLast_;
 void SvSetData(SvData& d, int& on, bool all) {
     for (const Feature& f : features_) {
         if (!SvKeep(f) || (all && (f.id == "time.hour" || f.id == "time.minute"))) continue;
-        SvVal v; v.id = f.id; v.num = SvNum(f);
+        SvVal v; v.id = f.id; v.num = all ? DvGeneral(f) : SvNum(f);
         v.kind = f.kind == Kind::Toggle ? 't' : f.kind == Kind::Float ? 'f' : f.kind == Kind::Int ? 'i' : 'c';
         if (v.kind != 't') { auto it = svStart_.find(f.id); if (it != svStart_.end() && std::fabs(it->second - v.num) < 1e-4) continue; }
         if (v.kind == 'c' && f.i >= 0 && f.i < static_cast<int>(f.options.size())) v.text = f.options[static_cast<std::size_t>(f.i)];
@@ -753,7 +773,7 @@ void SvAutoStart(std::uint64_t now) {
         CopyFileA(file.c_str(), SvFile(SV_SET, "Auto save (not loaded)").c_str(), FALSE);
         svAutoHold_ = true;
         SvList(), ++listVersion;
-        SvSay("THE GAME STOPPED WHILE LOADING YOUR SETTINGS LAST TIME, SO THEY ARE NOT LOADED NOW. THEY ARE IN SETTINGS > SAVE & LOAD", 12000);
+        SvSay("THE GAME STOPPED WHILE LOADING YOUR SETTINGS LAST TIME, SO THEY ARE NOT LOADED NOW. THEY ARE IN MISC > SAVE & LOAD", 12000);
         return;
     }
     SvPut(mark, "1\n");

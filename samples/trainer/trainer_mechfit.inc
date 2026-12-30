@@ -1,5 +1,6 @@
 #include "trainer_mechfit_data.inc"
 namespace mechfit {
+#include "trainer_mechskin_data.inc"
 struct Fit { float S[3]{1, 1, 1}, M[3]{}, K = 0; };
 struct Box { float lo[3], hi[3]; };
 inline float Cl(float v, float a, float b) { return std::min(std::max(v, a), b); }
@@ -76,6 +77,90 @@ inline void Onto(const Part& p, std::uint32_t slot, const Box& b, const Car& D, 
     for (int i = 0; i < 3; ++i) lo[i] = f.S[i] * b.lo[i] + (i == 1 ? 0.0f : f.M[i]), hi[i] = f.S[i] * b.hi[i] + (i == 1 ? 0.0f : f.M[i]);
     f.M[1] = R.surf(lo, hi) + gap * f.S[1] - f.S[1] * b.lo[1];
     (void)p;
+}
+struct Skin {
+    const Car& c; int d; bool deck; float y = 0; int from = 88;
+    static constexpr int kA[4] = {88, 20, 20, 88}, kB[4] = {16, 16, 16, 20}, kAt[4] = {0, 1408, 1728, 2048}, kAll = 3808;
+    Skin(const Car& car, int dir, bool spoiler) : c(car), d(dir), deck(false) {
+        if (dir == 0 && spoiler && c.rail(y)) deck = true, from = std::clamp(static_cast<int>((c.r1() + 0.15f - c.zf()) / (c.zr() - c.zf()) * 88.0f), 0, 87);
+    }
+    const std::int16_t* row(int i) const { return reinterpret_cast<const std::int16_t*>(kSkin) + static_cast<std::size_t>(c.n) * kAll + kAt[d] + i * kB[d]; }
+    float cell(int i, int j) const {
+        const std::int16_t* r = row(i);
+        float v = static_cast<float>(r[j]) * 0.001f;
+        if (deck && i >= from) v = std::max(v, std::min(y, static_cast<float>(*std::max_element(r, r + 16)) * 0.001f));
+        return v;
+    }
+    float at(const float* q) const {
+        const float fz = (q[2] - c.zf()) / (c.zr() - c.zf()), fx = std::fabs(q[0]) / c.hw(), fy = (q[1] - c.bot()) / (c.top() - c.bot());
+        const float a = Cl((d == 0 || d == 3 ? fz : fy) * kA[d] - 0.5f, 0.0f, kA[d] - 1.001f), b = Cl((d == 3 ? fy : fx) * kB[d] - 0.5f, 0.0f, kB[d] - 1.001f);
+        const int i = static_cast<int>(a), j = static_cast<int>(b);
+        const float u = a - i, v = b - j;
+        return (cell(i, j) * (1 - u) + cell(i + 1, j) * u) * (1 - v) + (cell(i, j + 1) * (1 - u) + cell(i + 1, j + 1) * u) * v;
+    }
+    float off(const float* q) const { return (d == 0 ? q[1] : d == 1 ? -q[2] : d == 2 ? q[2] : std::fabs(q[0])) - at(q); }
+};
+inline void Snap(const Part& p, int car, Fit& f) {
+    const int id = static_cast<int>(&p - kParts), n = kFeetAt[id + 1] - kFeetAt[id], d = kFeetD[id];
+    if (n < 2 || n > 12) return;
+    const std::uint32_t s = kSlots[p.slot];
+    const Car R(car);
+    const bool spo = s == 0x8CB81681u, top = d == 0;
+    const bool pan = In(s, 0xE7A4B1F5u, 0x8D48FD33u, 0x659DA09Bu, 0xB55E9119u, 0xBC96A7E5u, 0xF7DF3BD4u, 0x473DDC0Cu, 0xB32AEA33u, 0xE646752Cu, 0x5A4394ABu, 0x47F5FA25u, 0x15C4CA9Bu, 0x32418394u, 0x7057084Cu, 0x731D1927u);
+    const Skin skin(R, d, spo);
+    float P[12][3], h[12], lo[3] = {9e9f, 9e9f, 9e9f}, hi[3] = {-9e9f, -9e9f, -9e9f}, wide = 0;
+    bool left = false, right = false;
+    const auto* raw = reinterpret_cast<const std::int16_t*>(kFeet + kFeetAt[id]);
+    for (int i = 0; i < n; ++i) {
+        for (int k = 0; k < 3; ++k) P[i][k] = static_cast<float>(raw[i * 4 + k]) * 0.001f, lo[k] = std::min(lo[k], P[i][k]), hi[k] = std::max(hi[k], P[i][k]);
+        h[i] = static_cast<float>(raw[i * 4 + 3]) * 0.001f, wide += std::fabs(P[i][0]) / n, left |= P[i][0] < 0, right |= P[i][0] > 0;
+    }
+    const auto pct = [&](const float* v, float q) { float t[12]; std::copy(v, v + n, t); std::sort(t, t + n); return t[std::min(n - 1, static_cast<int>(q * static_cast<float>(n) + 1e-4f))]; };
+    const auto gaps = [&](const Fit& t, float* g, float* z) {
+        for (int i = 0; i < n; ++i) {
+            float q[3];
+            for (int k = 0; k < 3; ++k) q[k] = t.S[k] * P[i][k] + t.M[k];
+            q[1] += t.K * q[2];
+            g[i] = skin.off(q) - h[i] * std::min(1.0f, t.S[1]);
+            if (z) z[i] = q[2];
+        }
+    };
+    const auto bad = [&](const Fit& t) { float g[12]; gaps(t, g, nullptr); for (int i = 0; i < n; ++i) g[i] = std::fabs(g[i]); return pct(g, 0.75f); };
+    const int ax = d == 0 ? 1 : d == 3 ? 0 : 2, sl = top || d == 3 ? 2 : 1;
+    const int z0 = spo ? -7 : top || (d == 3 && pan) || d == 1 || d == 2 ? -3 : 0, z1 = spo ? 5 : -z0;
+    const float step = d == 1 || d == 2 ? 0.04f : 0.05f;
+    static constexpr float kNarrow[3] = {1.0f, 0.93f, 0.86f}, kDeep[6] = {0.55f, 0.7f, 0.85f, 1.0f, 1.15f, 1.3f};
+    float best = 9e9f, by = 0;
+    Fit got = f;
+    for (int a = 0; a < (spo ? 3 : 1); ++a) for (int b = 0; b < 6; ++b) {
+        if (!(pan && d != 3) && b != 3) continue;
+        for (int c = z0; c <= z1; ++c) {
+            Fit t = f;
+            t.S[0] *= kNarrow[a], t.S[ax] *= kDeep[b], t.M[ax] += (1.0f - kDeep[b]) * f.S[ax] * (lo[ax] + hi[ax]) * 0.5f, t.M[sl] += step * c;
+            float g[12], z[12];
+            gaps(t, g, z);
+            if (top) {
+                float zm = 0, gm = 0, v = 0, w = 0;
+                for (int i = 0; i < n; ++i) zm += z[i] / n, gm += g[i] / n;
+                for (int i = 0; i < n; ++i) v += (z[i] - zm) * (z[i] - zm) / n, w += (z[i] - zm) * (g[i] - gm) / n;
+                if (v > 0.0016f) {
+                    const float k = Cl(f.K - w / v, -0.35f, 0.35f) - f.K;
+                    for (int i = 0; i < n; ++i) g[i] += k * (z[i] - zm);
+                    t.K = f.K + k, t.M[1] -= k * zm;
+                }
+            }
+            const float sh = pct(g, pan ? 0.4f : 0.7f);
+            const float cost = pct(g, 0.9f) - pct(g, 0.1f) + 0.12f * std::fabs(step * c) + 0.06f * std::fabs(t.K - f.K) + 0.25f * (1.0f - kNarrow[a]) + 0.03f * std::fabs(kDeep[b] - 1.0f);
+            if (cost < best - 1e-6f) best = cost, by = sh, got = t;
+        }
+    }
+    by = Cl(by, top ? -1.2f : -0.35f, top ? 1.2f : 0.35f);
+    if (top) got.M[1] -= by;
+    else if (d == 1) got.M[2] += by;
+    else if (d == 2) got.M[2] -= by;
+    else if (!(left && right)) got.M[0] -= right ? by : -by;
+    else if (const float w = wide * got.S[0]; w > 0.2f) got.S[0] *= Cl((w - by) / w, 0.7f, 1.3f);
+    if (bad(got) < bad(f) - 0.003f) f = got;
 }
 inline Fit Calc(const Part& p, int car) {
     const Car D(p.donor), R(car);
@@ -190,6 +275,7 @@ inline Fit Calc(const Part& p, int car) {
     if (c[2] > R.zr() + 0.9f) M[2] += R.zr() + 0.9f - c[2];
     if (a[1] + f.K * c[2] > R.top() + 0.05f) M[1] -= a[1] + f.K * c[2] - R.top() - 0.05f;
     if (e[1] + f.K * c[2] < R.bot() - 0.05f) M[1] += R.bot() - 0.05f - e[1] - f.K * c[2];
+    Snap(p, car, f);
     return f;
 }
 struct Fix { float n[3][3], t[3]; };

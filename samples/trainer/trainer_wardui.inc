@@ -25,6 +25,13 @@ static long long __fastcall D_ui(std::uint32_t id, unsigned char* out) {
     if (*reinterpret_cast<std::uint32_t*>(out) != x->donor) return r;
     *reinterpret_cast<std::uint32_t*>(out) = id;
     g_uiServed.fetch_add(1, std::memory_order_relaxed);
+    if ((id >> 24) == 0x5Du && x->title) if (unsigned char* t = *reinterpret_cast<unsigned char**>(out + 16)) {
+        const std::uint32_t tn = *reinterpret_cast<std::uint32_t*>(t + 8), ts = *reinterpret_cast<std::uint32_t*>(t + 16);
+        for (std::uint32_t i = 0; ts == 8 && tn <= 32 && i < tn; ++i) {
+            auto* e = reinterpret_cast<std::uint32_t*>(t + 40 + i * ts);
+            if (e[1] == 0x00DCA6E6u || e[1] == 0x73186832u || e[1] == 0x1E32A1BBu) e[0] = x->title;
+        }
+    }
     unsigned char* arr = *reinterpret_cast<unsigned char**>(out + 8);
     if (!arr) return r;
     const std::uint32_t n = *reinterpret_cast<std::uint32_t*>(arr + 8), step = *reinterpret_cast<std::uint32_t*>(arr + 16);

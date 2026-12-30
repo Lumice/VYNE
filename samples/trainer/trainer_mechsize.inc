@@ -18,6 +18,14 @@ const unsigned char* MechRowSeh(unsigned char* base, unsigned id) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
 unsigned char* MechCatBase();
+const char* ForNameOf(unsigned part) {
+    const auto* e = std::end(wardtabs::kForNames);
+    const auto* i = std::lower_bound(std::begin(wardtabs::kForNames), e, part, [](const wardtabs::ForName& a, unsigned h) { return a.id < h; });
+    if (i != e && i->id == part) return i->name;
+    const auto* pe = std::end(wardtabs::kPlateLooks);
+    const auto* p = std::lower_bound(std::begin(wardtabs::kPlateLooks), pe, part, [](const wardtabs::PlateLook& a, unsigned h) { return a.part < h; });
+    return p != pe && p->part == part ? p->name : nullptr;
+}
 int MechSynAdd(unsigned char* base, const std::vector<unsigned>& parts, unsigned donor, const char* label, const std::unordered_map<unsigned, int>& place, bool plain = false) {
     static std::mutex mu;
     std::lock_guard<std::mutex> l(mu);
@@ -48,7 +56,8 @@ int MechSynAdd(unsigned char* base, const std::vector<unsigned>& parts, unsigned
         if (key) key = (static_cast<unsigned long long>(id) << 32) | (id * 0x9E3779B1u), std::memcpy(s->row + 40, &key, 8);
         of->emplace(p, id), ids->emplace(id, s), ++made;
         const auto pl = place.find(p);
-        names.emplace_back(id, plain ? std::string(label) : std::string(label) + " " + std::to_string(pl == place.end() ? made : pl->second));
+        const char* own = plain ? nullptr : ForNameOf(p);
+        names.emplace_back(id, own ? std::string(own) : plain ? std::string(label) : std::string(label) + " " + std::to_string(pl == place.end() ? made : pl->second));
     }
     wardtabs::MechNames(names, donor);
     g_mechSynIds.store(ids, std::memory_order_release);
@@ -159,7 +168,10 @@ void MechAsked(unsigned slot);
 void __fastcall MechListHook(unsigned ent, unsigned slot, const void* shops, MechArr* out) {
     g_mechListOrig(ent, slot, shops, out);
     if (wardtabs::MechOpened()) g_mechEnt.store(ent, std::memory_order_relaxed);
-    if (out && slot == kMaxSlot && !g_forSkip && ForVisit() && g_mechCatOrig) MechMaxGather(ent, out);
+    if (out && slot == kMaxSlot && !g_forSkip && ForVisit() && g_mechCatOrig) {
+        MechMaxGather(ent, out);
+        MechUnsoldSeh(g_mechSizeBase, ent, slot, out);
+    }
     if (!out) return;
     if (!wardtabs::MechTabSlot(slot)) { ForGather(ent, slot, out); return; }
     const int n = MechUnsoldSeh(g_mechSizeBase, ent, slot, out);
@@ -259,13 +271,15 @@ std::atomic<unsigned> g_mechGone{0}, g_mechBack{0};
 std::atomic<unsigned> g_mechLook{0};
 std::atomic<unsigned long long> g_mechLookAt{0};
 void MechLook(unsigned item) { g_mechLook.store(item), g_mechLookAt.store(GetTickCount64()); }
+void ForLookAdd(unsigned item);
+void ForLookDrop(unsigned part);
 void __fastcall MechAddHook(void* veh, unsigned item) {
     if (const unsigned gone = g_mechGone.load(std::memory_order_relaxed); gone && wardhook::menuUp.load(std::memory_order_relaxed)) {
         if (item == gone) {
             const unsigned back = g_mechBack.load();
             MechFitLog("taken off, stays off", item);
             MechLook(back);
-            if (back) g_mechAddOrig(veh, back);
+            if (back) ForLookAdd(back), g_mechAddOrig(veh, back);
             return;
         }
         if (MechPartSlotSeh(item) == MechPartSlotSeh(gone)) g_mechGone.store(0);
@@ -274,6 +288,7 @@ void __fastcall MechAddHook(void* veh, unsigned item) {
         const unsigned was = GetTickCount64() - g_maxDropAt.load() < 200 ? g_maxDropped.load() : 0;
         g_maxInstead.store(was);
         MechFitLog("max out button looked at, plate stays", was);
+        if (const int b = MechBtnOf(item); b >= kBtnPlate && b < kBtnKind) wardhook::plateLookAt.store(GetTickCount64());
         MechLook(was);
         if (was) g_mechAddOrig(veh, was);
         return;
@@ -281,6 +296,7 @@ void __fastcall MechAddHook(void* veh, unsigned item) {
     MechFitLog("put on part", item);
     if (wardhook::menuUp.load(std::memory_order_relaxed) && wardtabs::MechRearSlot(MechPartSlotSeh(item))) g_mechRearFit.store(GetTickCount64());
     MechLook(item);
+    ForLookAdd(item);
     g_mechAddOrig(veh, item);
 }
 void __fastcall MechDropHook(void* veh, unsigned slot) {
@@ -290,6 +306,7 @@ void __fastcall MechDropHook(void* veh, unsigned slot) {
     }
     if (MechPartSlotSeh(slot) == kMaxSlot) g_maxDropped.store(slot), g_maxDropAt.store(GetTickCount64());
     if (g_mechLook.load() == slot) MechLook(0);
+    ForLookDrop(slot);
     MechFitLog("clear slot", slot), g_mechDropOrig(veh, slot);
 }
 long long (__fastcall* g_mechBuyChkOrig)(unsigned, void*) = nullptr;
@@ -450,7 +467,7 @@ bool MechVisHas(unsigned id);
 bool MechLockOpen(unsigned id) {
     if (!id) return false;
     if (wardtabs::GunShopItem(id)) return true;
-    if (MechVisHas(id) || MechSynGet(id)) return true;
+    if (wardhook::mechMine.load(std::memory_order_relaxed) && (MechVisHas(id) || MechSynGet(id))) return true;
     if (!wardhook::menuUp.load(std::memory_order_relaxed) || !g_mechSizeBase) return false;
     const unsigned char* r = MechRowSeh(g_mechSizeBase, id);
     unsigned kind = 0;

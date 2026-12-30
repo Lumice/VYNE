@@ -299,7 +299,32 @@ void ClearCars() {
     if (shvi::native_exists("_0xDDC1721536129101")) RawNative("_0xDDC1721536129101", {});
     carsAt_ = GetTickCount64() + 700;
 }
+struct { Ref car{}; std::uint64_t at = 0, end = 0; int tries = 0; } delCar_;
+void DelCar(const Ref& v) {
+    if (!Valid(v)) return;
+    delCar_ = {}, delCar_.car = v, delCar_.at = GetTickCount64() + 150, delCar_.end = GetTickCount64() + 5000;
+    if (exists_("CLEAR_PED_TASKS_IMMEDIATELY")) A::CLEAR_PED_TASKS_IMMEDIATELY(ctx_.ped, false, true);
+}
+void DelCarTick() {
+    const std::uint64_t now = GetTickCount64();
+    if (!delCar_.at || now < delCar_.at) return;
+    const auto over = [&](const char* log, const char* say) { Log(std::string("trainer: delete vehicle: ") + log + ", tries " + std::to_string(delCar_.tries)); flash_ = say, flashUntil_ = GetTickCount64() + 2500; delCar_ = {}; };
+    if (!A::DOES_ENTITY_EXIST(delCar_.car)) { over("gone", "VEHICLE DELETED"); return; }
+    if (now > delCar_.end) { over("the game kept it", "THE GAME DID NOT DELETE THIS VEHICLE"); return; }
+    if (!Valid(ctx_.ped) || !exists_("SET_ENTITY_AS_MISSION_ENTITY") || !exists_("DELETE_VEHICLE")) return;
+    if (ctx_.inVehicle && Same(ctx_.veh, delCar_.car)) {
+        if (exists_("CLEAR_PED_TASKS_IMMEDIATELY")) A::CLEAR_PED_TASKS_IMMEDIATELY(ctx_.ped, false, true);
+        delCar_.at = now + 250;
+        return;
+    }
+    if (!FxOwner()) return;
+    ++delCar_.tries, delCar_.at = now + 300;
+    A::SET_ENTITY_AS_MISSION_ENTITY(delCar_.car, true, true);
+    alignas(16) Ref v = delCar_.car;
+    A::DELETE_VEHICLE(shvi_p2u(&v));
+}
 void ClearCarsTick() {
+    DelCarTick();
     if (!carsAt_ || GetTickCount64() < carsAt_) return;
     carsAt_ = 0;
     const int left = CarsNear(carsR_);

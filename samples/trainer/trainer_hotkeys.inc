@@ -28,7 +28,7 @@ void LpFill(int k) {
 }
 void LpLive(shvi::ui::Menu& menu) {
     hkMenu_ = &menu;
-    HaveTick(menu), RmLive(menu);
+    HaveTick(menu), RmLive(menu), OwLive(menu);
     for (int k = 0; k < LP_COUNT; ++k) {
         LpBar& b = lp_[k];
         const bool here = b.page && menu.IsOpen() && &menu.Current() == b.page;

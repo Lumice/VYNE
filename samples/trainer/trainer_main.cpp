@@ -53,7 +53,6 @@ std::atomic<bool> g_rootFilter{false};
 std::mutex g_typedLock;
 std::string g_typed;
 std::atomic<bool> g_keyUsed{false};
-std::atomic<int> g_voJoin{0};
 void OnKey(std::uint32_t vk, int isDown, void* user) {
     if (isDown) g_keyUsed = true;
     if (g_searching.load()) {
@@ -3509,6 +3508,57 @@ void WheelFollow(unsigned long long now) {
     void* ctx[4] = {args, nullptr, nullptr, nullptr};
     g_crUpdateOrig(ctx);
 }
+void PlateShot(unsigned char* buf) {
+    static float seen[3] = {};
+    static unsigned long long seenVisit = 0;
+    float w[29];
+    std::memcpy(w, buf, sizeof(w));
+    const unsigned long long visit = wardhook::mechHoldSince.load();
+    const float cx = wardhook::carX.load(), cy = wardhook::carY.load(), fx = -std::sin(w[16]), fy = std::cos(w[16]);
+    const bool plain = std::isfinite(w[16]) && std::fabs(w[16]) <= 7.0f && w[18] > 0.3f && w[18] < 12.0f;
+    if (!plain) return;
+    const float along = (w[0] - cx) * fx + (w[1] - cy) * fy;
+    if (std::fabs(w[15] - w[16]) < 0.01f && std::fabs(w[18] - 2.0f) < 0.01f && std::fabs(w[11] - 1.0472f) < 0.01f && along < -0.5f) {
+        seen[0] = w[0] - cx, seen[1] = w[1] - cy, seen[2] = w[2], seenVisit = visit;
+        return;
+    }
+    const float turned = std::fabs(std::remainder(w[15] - w[16], 6.2831853f));
+    const bool front = turned > 3.0f && std::fabs(w[18] - 3.0f) < 0.05f && std::fabs(w[11] - 0.2618f) < 0.01f;
+    const unsigned long long t = GetTickCount64();
+    if (t - wardhook::plateLookAt.load() > 250 && !(front && t - wardhook::plateListAt.load() < 600)) return;
+    float back = wardhook::carBack.load();
+    if (back <= 0.0f && wardhook::wheelsGot.load()) back = 0.9f - ((wardhook::wheelR[0].load() - cx) * fx + (wardhook::wheelR[1].load() - cy) * fy);
+    const bool own = visit && seenVisit == visit;
+    if (!own && !(back > 0.5f && back < 15.0f)) return;
+    w[0] = own ? cx + seen[0] : cx - fx * back, w[1] = own ? cy + seen[1] : cy - fy * back, w[2] = own ? seen[2] : w[2] + 0.05f;
+    std::memcpy(w + 4, w, 12);
+    w[10] = -1.0471976f, w[11] = 1.0471976f, w[12] = -0.3490659f, w[13] = 0.0872665f, w[14] = -0.1783540f, w[15] = w[16];
+    w[18] = w[23] = w[24] = 2.0f, w[26] = 41.5f;
+    std::memcpy(buf, w, sizeof(w));
+    char l[120];
+    std::snprintf(l, sizeof(l), "trainer: mechanic plate camera: rear plate, %s, %.2f m behind the middle", own ? "the game's own place" : "from the car's size", own ? std::sqrt(seen[0] * seen[0] + seen[1] * seen[1]) : back);
+    shvi::api()->log(l);
+}
+struct PlateLast { bool on = false; std::uint64_t key = 0; unsigned long long at = 0; alignas(16) unsigned char set[kCrLen] = {}; };
+PlateLast g_plateLast;
+void PlateFollow(unsigned long long now) {
+    alignas(16) static unsigned char set[kCrLen + 8];
+    alignas(16) static std::uint64_t self[4], key[2];
+    {
+        std::lock_guard<std::mutex> lk(g_crMu);
+        PlateLast& p = g_plateLast;
+        if (!p.on || !p.key || !g_crUpdateOrig || now - p.at < 300 || now - wardhook::plateLookAt.load() > 200) return;
+        p.on = false;
+        std::memcpy(set, p.set, kCrLen);
+        PlateShot(set);
+        if (std::memcmp(set, p.set, kCrLen) == 0) return;
+        self[0] = self[1] = self[3] = 0, self[2] = p.key, key[0] = p.key, key[1] = 0;
+    }
+    shvi::api()->log("trainer: mechanic plate camera: the shot that was up is turned to the back");
+    std::uint64_t* args[3] = {self, key, reinterpret_cast<std::uint64_t*>(set)};
+    void* ctx[4] = {args, nullptr, nullptr, nullptr};
+    g_crUpdateOrig(ctx);
+}
 void CrCall(NativeFn orig, void* ctx, const char* name) {
     auto** args = *static_cast<std::uint64_t***>(ctx);
     unsigned char now[kCrLen];
@@ -3516,7 +3566,7 @@ void CrCall(NativeFn orig, void* ctx, const char* name) {
     const bool ok = args && args[2] && vicat::SnapRead(now, reinterpret_cast<unsigned long long>(args[2]), kCrLen);
     static unsigned char swapBuf[kCrLen];
     bool swapped = false;
-    if (ok) { std::lock_guard<std::mutex> lk(g_crMu); g_wheelShot.on = false; }
+    if (ok) { std::lock_guard<std::mutex> lk(g_crMu); g_wheelShot.on = false, g_plateLast.on = false; }
     if (ok) {
         std::lock_guard<std::mutex> lk(g_crMu);
         CrLoad();
@@ -3559,6 +3609,10 @@ void CrCall(NativeFn orig, void* ctx, const char* name) {
                         std::memcpy(swapBuf + 16 * c + 12, &carWord, 4);
                     }
                 }
+                PlateShot(swapBuf);
+                g_plateLast.key = 0, g_plateLast.at = GetTickCount64();
+                vicat::SnapRead(&g_plateLast.key, reinterpret_cast<unsigned long long>(args[1]), 8);
+                std::memcpy(g_plateLast.set, swapBuf, kCrLen), g_plateLast.on = true;
                 if (wardhook::wheelsGot.load()) {
                     float p[3];
                     std::memcpy(p, swapBuf, 12);
@@ -3966,7 +4020,9 @@ void MechNewItems(unsigned slot, const std::vector<unsigned>& items, unsigned su
         if (cat && cat != 0xFFFFFFFFu) ++entry;
         if (v) ++valid, MechVisAdd(cat);
     }
-    if (const char* label = wardtabs::MechStanceLabel(slot); label && !bare.empty() && g_mechSizeBase) made = MechSynAdd(base, bare, donor ? donor : kMechSynDonor, label, place);
+    if (slot == kMaxSlot) MechBtnMake();
+    if (slot == kMaxSlot) bare.erase(std::remove_if(bare.begin(), bare.end(), [](unsigned p) { return MechIsMax(p); }), bare.end());
+    if (const char* label = slot == kMaxSlot ? "Plate" : wardtabs::MechStanceLabel(slot); label && !bare.empty() && g_mechSizeBase) made = MechSynAdd(base, bare, donor ? donor : kMechSynDonor, label, place);
     char b[230];
     std::snprintf(b, sizeof(b), "trainer: mechanic new tabs: slot %08X: %u parts, %d with a shop entry, %d entries known to the game, %d entries made (first %08X -> %08X)", slot, cnt, entry, valid, made, first, firstCat);
     shvi::api()->log(b);
@@ -4026,19 +4082,28 @@ const std::vector<unsigned>* MechSectList(unsigned id) {
             if (MechIsMax(items[static_cast<std::size_t>(i)])) continue;
             if (MechCatSeh(base, items[static_cast<std::size_t>(i)], &cat, &v) != 1 || !cat || cat == 0xFFFFFFFFu || (!v && !MechSynGet(cat))) continue;
             int k = def.n - 1;
-            if (byNumber) k = std::min(i / step, def.n - 1);
+            const char* called = nullptr;
+            if (def.names == wardtabs::kPlateSects) {
+                const auto* pe = std::end(wardtabs::kPlateLooks);
+                const auto* p = std::lower_bound(std::begin(wardtabs::kPlateLooks), pe, items[static_cast<std::size_t>(i)], [](const auto& x, unsigned h) { return x.part < h; });
+                if (p != pe && p->part == items[static_cast<std::size_t>(i)]) k = p->sect, called = p->name;
+            } else if (byNumber) k = std::min(i / step, def.n - 1);
             else {
                 const auto* e = std::end(wardtabs::kMechSectOf);
                 const auto* it = std::lower_bound(std::begin(wardtabs::kMechSectOf), e, cat, [](const auto& x, unsigned h) { return x.entry < h; });
                 if (it != e && it->entry == cat && it->sect < def.n) k = it->sect;
             }
-            by[static_cast<std::size_t>(k)].push_back({byNumber ? "" : MechEntryName(cat), items[static_cast<std::size_t>(i)]}), ++shown;
+            by[static_cast<std::size_t>(k)].push_back({called ? called : byNumber ? "" : MechEntryName(cat), items[static_cast<std::size_t>(i)]}), ++shown;
         }
         const std::vector<const std::vector<unsigned>*> old = tab.lists;
         tab.lists.clear();
         std::string said;
         for (std::size_t k = 0; k < by.size(); ++k) {
-            std::stable_sort(by[k].begin(), by[k].end(), [](const auto& a, const auto& b) { return std::strcmp(a.first, b.first) < 0; });
+            std::stable_sort(by[k].begin(), by[k].end(), [](const auto& a, const auto& b) {
+                const std::size_t la = std::strlen(a.first), lb = std::strlen(b.first);
+                const bool num = la && lb && std::strstr(a.first, " Plate ") && std::strstr(b.first, " Plate ") && std::isdigit(static_cast<unsigned char>(a.first[la - 1])) && std::isdigit(static_cast<unsigned char>(b.first[lb - 1]));
+                return num && la != lb ? la < lb : std::strcmp(a.first, b.first) < 0;
+            });
             std::vector<unsigned> v;
             for (const auto& p : by[k]) v.push_back(p.second);
             tab.lists.push_back(k < old.size() && *old[k] == v ? old[k] : new std::vector<unsigned>(std::move(v)));
@@ -5065,17 +5130,68 @@ void MechOff() {
     mechhook::patched.store(0);
     shvi::api()->log("trainer: any mechanic: off");
 }
+std::atomic<unsigned long long> g_pnsCode{0};
+constexpr unsigned kPnsAt[2] = {0x61ED5u, 0x62196u};
+constexpr unsigned char kPnsNew[2][6] = {{0x2c, 0x95, 0x48, 0x5e, 0xa7, 0xb6}, {0x2c, 0x95, 0x28, 0x00, 0xa7, 0xb6}};
+unsigned char g_pnsOld[2][6] = {};
+std::mutex g_pnsMu;
+void PnsPatch() {
+    static std::atomic<unsigned long long> next{0};
+    static std::atomic<bool> bad{false};
+    const unsigned long long now = GetTickCount64();
+    if (bad.load() || now < next.load()) return;
+    next.store(now + 1500);
+    unsigned long long code = 0;
+    const unsigned long long prog = MechProgram(0xE47A9882u);
+    if (!prog || !vicat::SnapRead(&code, prog + 0xE8, 8) || !code || !vicat::Plausible(code)) return;
+    std::lock_guard<std::mutex> lock(g_pnsMu);
+    unsigned char a[2][6] = {}, head[8] = {};
+    if (!vicat::SnapRead(head, code + 0x61E0Fu, 8) || !vicat::SnapRead(a[0], code + kPnsAt[0], 6) || !vicat::SnapRead(a[1], code + kPnsAt[1], 6)) return;
+    if (!std::memcmp(a[0], kPnsNew[0], 6) && !std::memcmp(a[1], kPnsNew[1], 6)) { g_pnsCode.store(code); return; }
+    static constexpr unsigned char kHead[8] = {0xd6, 0x96, 0xe0, 0xd4, 0xa7, 0xb6, 0x7a, 0x08}, kOld0[6] = {0x7a, 0x08, 0x38, 0xc1, 0x3d, 0xf1};
+    if (std::memcmp(head, kHead, 8) || std::memcmp(a[0], kOld0, 6) || a[1][0] != 0x1f || a[1][1] != 0xcd) {
+        bad.store(true);
+        shvi::api()->log("trainer: pay 'n' spray: bytes differ, nothing changed");
+        return;
+    }
+    std::memcpy(g_pnsOld, a, sizeof(a));
+    unsigned char put[2][6];
+    std::memcpy(put, kPnsNew, sizeof(put));
+    for (int i = 1; i >= 0; --i) vicat::SnapRead(reinterpret_cast<void*>(code + kPnsAt[i]), reinterpret_cast<unsigned long long>(put[i]), 6);
+    g_pnsCode.store(code);
+    shvi::api()->log("trainer: pay 'n' spray: on, the shop doors take any vehicle");
+}
+void PnsOff() {
+    std::lock_guard<std::mutex> lock(g_pnsMu);
+    const unsigned long long code = g_pnsCode.exchange(0);
+    unsigned char a[6] = {};
+    if (code) for (int i = 0; i < 2; ++i)
+        if (vicat::SnapRead(a, code + kPnsAt[i], 6) && !std::memcmp(a, kPnsNew[i], 6)) vicat::SnapRead(reinterpret_cast<void*>(code + kPnsAt[i]), reinterpret_cast<unsigned long long>(g_pnsOld[i]), 6);
+    shvi::api()->log("trainer: pay 'n' spray: off");
+}
 NativeFn g_equipOrig = nullptr;
+bool MechDoorAsks() {
+    static constexpr struct { unsigned script, lo, hi; } kAt[] = {{0x48391B87u, 0x2FBAu, 0x3011u}, {0xE47A9882u, 0x61E0Fu, 0x6291Bu}, {0xE47A9882u, 0x9B14Cu, 0x9B3D0u}, {0x08D17348u, 0x63076Au, 0x630955u}};
+    for (unsigned long long t : vicat::StackThreads()) {
+        unsigned long long fr = 0, fb = 0, q[2] = {}, code = 0;
+        unsigned h = 0;
+        if (!vicat::SnapRead(&fr, t + 0x48, 8) || !vicat::SnapRead(&fb, t + 0x40, 8) || !fr || fr < fb) continue;
+        if (!vicat::SnapRead(q, fr, 16) || !q[1] || !vicat::SnapRead(&h, q[1] + 0x10, 4) || !vicat::SnapRead(&code, q[1] + 0xE8, 8) || q[0] < code) continue;
+        for (const auto& k : kAt) if (h == k.script && q[0] - code >= k.lo && q[0] - code <= k.hi) return true;
+    }
+    return false;
+}
 void MechEquip(void* ctx) {
     g_equipOrig(ctx);
-    if (!mechhook::on.load(std::memory_order_relaxed)) return;
+    if (!mechhook::on.load(std::memory_order_relaxed) && !mechhook::pns.load(std::memory_order_relaxed)) return;
     unsigned long long c[2] = {}, a[3] = {};
     if (!vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) || !vicat::SnapRead(a, c[0], 24) || static_cast<unsigned>(a[2]) != 0x8C570222u || !c[1]) return;
     static std::atomic<unsigned> seen{0};
     const unsigned was = static_cast<unsigned>(*reinterpret_cast<unsigned long long*>(c[1]));
+    if (!was || was == 0xFFFFFFFFu || !MechDoorAsks()) return;
     if (was && was != 0xFFFFFFFFu && seen.exchange(was) != was) {
         char b[96];
-        std::snprintf(b, sizeof(b), "trainer: any mechanic: tracker %08X hidden (everywhere)", was);
+        std::snprintf(b, sizeof(b), "trainer: any mechanic: tracker %08X hidden from the shop", was);
         shvi::api()->log(b);
     }
     const std::uint64_t none = 0;
@@ -5084,6 +5200,7 @@ void MechEquip(void* ctx) {
 void MechCurItem(void* ctx) {
     g_curItemOrig(ctx);
     if (!t_wardBusy) MechRecord();
+    if (mechhook::pns.load(std::memory_order_relaxed)) PnsPatch();
     if (!mechhook::on.load(std::memory_order_relaxed)) return;
     static std::atomic<std::uint32_t> last{0};
     const std::uint32_t now = GetTickCount();
@@ -5142,6 +5259,7 @@ void MechHooks(unsigned char* base, unsigned long long size) {
     hook(0x04A829C0u, reinterpret_cast<void*>(&MechCurItem), reinterpret_cast<void**>(&g_curItemOrig));
     hook(0x04A82780u, reinterpret_cast<void*>(&MechEquip), reinterpret_cast<void**>(&g_equipOrig));
     mechhook::off = &MechOff;
+    mechhook::pnsOff = &PnsOff;
     wardhook::moveAnchors = &MechMoveAnchors;
     wardhook::undoAnchors = &MechUndoAnchors;
     mechhook::ready.store(ok ? 1 : 0);
@@ -5315,6 +5433,7 @@ template <int N> void WardCheck(void* ctx) {
     const bool live = GetTickCount() < g_chkUntil.load(std::memory_order_acquire) && vicat::SnapRead(c, reinterpret_cast<unsigned long long>(ctx), 16) &&
                       vicat::SnapRead(a, c[0], 16);
     g_chk[N].orig(ctx);
+    if (N == 0) MechTileMarked(ctx);
     if (N == 6) KitPropsAnswer(ctx, g_chk[N].orig);
     if (!live) return;
     if (N == 0) {
@@ -6727,6 +6846,7 @@ void InstallWardHooks() {
         }
         wardhook::camMark = &CrMark;
         wardhook::wheelFollow = &WheelFollow;
+        wardhook::plateFollow = &PlateFollow;
         {
             static const struct { unsigned rva; unsigned char head[9]; void* fn; } kB[3] = {
                 {0x02F5A3D0u, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0xf6, 0x41, 0x2c}, reinterpret_cast<void*>(&BrainCheckDetour<0>)},
@@ -6747,7 +6867,7 @@ void InstallWardHooks() {
                             vyhook::On(ps) == MH_OK;
             if (ss) wardhook::shopStart = &ShopStartHere, g_ssBase = base, wardhook::dumpShopArg = &DumpShopArg;
             wardhook::askRootsLog = &AskRootsLog;
-            wardhook::shootAny = &shootany::Set, wardhook::noCombatTag = &shootany::WeaponsAnywhere, wardhook::detonateNote = &shootany::DetonateNote;
+            wardhook::shootAny = &shootany::Set, wardhook::noCombatTag = &shootany::WeaponsAnywhere, wardhook::zoneNow = &shootany::ZoneNow, wardhook::detonateNote = &shootany::DetonateNote;
             wardtabs::Install(base);
             wardhook::shopClosed = &ShopGateLog;
             WornInstall(base);
@@ -6798,7 +6918,7 @@ void InstallWardHooks() {
         wardhook::gunShopLists = &wardtabs::GunShopLists;
         wardhook::gsItem = &wardtabs::GunShopItem, wardhook::gsGunOk = &wardtabs::GunShopGun, wardhook::gsRename = &wardtabs::GunShopRename, wardhook::gsBundle = &wardtabs::GunShopBundle;
         wardhook::studioOpen = &StudioOpen;
-        wardhook::ownFind = &OwnFind;
+        wardhook::ownFind = &OwnFind, wardhook::ownLookOf = &OwnLookOf, wardhook::ownLookGet = &OwnLookGet;
     }
     MechHooks(base, size);
     MechSizeInstall(base, size);
@@ -6865,8 +6985,6 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
     shvi::api() = a;
     int rc = a->keyboard_register(&OnKey, &g_input);
     if (rc != SHVI_OK) return rc;
-#ifndef SHVI_VO_ONLY
     vyaddons::Start(a);
-#endif
     return a->script_register(SHVI_THIS_MODULE, ScriptMain, nullptr);
 }

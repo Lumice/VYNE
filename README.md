@@ -1,4 +1,4 @@
-# VYNE v1.0.4
+# VYNE v1.0.5
 
 <p align="center">
   <img src="docs/images/menu.png" alt="VYNE, the story mode toolkit: Main menu, Player, Vehicle, Weapons, Teleport, World and Weather" width="100%">
@@ -18,7 +18,7 @@ There is one download for everything: `VYNE-Release.zip` from [GitHub](https://g
 
 | You play on | Run this from the zip |
 |---|---|
-| **Larp**, **Vodka** or **LMB** (LarpMoreBetter 0.9.0) on Windows | `INSTALL-VYNE.cmd` |
+| **Larp**, **Vodka**, **LMB** (LarpMoreBetter 0.9.0) or **Warp** (0.1.5) on Windows | `INSTALL-VYNE.cmd` |
 | **PengVIn** 0.3.2 or newer on Linux | `LINUX-ONLY.sh` |
 
 These are the builds VYNE is tested on. The steps are in the [install guide](#install-guide).
@@ -38,35 +38,40 @@ These are the builds VYNE is tested on. The steps are in the [install guide](#in
 
 **[Every feature is listed in the docs](docs/README.md)**, one page for each category, with all the quick commands.
 
-## New in 1.0.4
+## New in 1.0.5
 
 *New*
-- **Mechanic, parts from other cars** (Custom tab): put parts from other vehicles on yours, with car weapons, turrets and protection. They are moved to fit your car. Press the same part again to take it off, or use Remove.
-- **Free camera** (Misc): the game's own Photo Studio without its limits. H shows its buttons and T freezes time. **Freecam2** keeps the game running, with a speed you set with the mouse wheel or the D-pad.
-- **Hide the HUD** (Misc).
-- **Weather sliders**: fog, rain, clouds, wind, lightning and more.
-- **Vehicle Spawner by type**, with English names, and **Repair vehicle** and **Make this car your own** in Vehicle.
-- **Freeze karma** (Player Stats) keeps the criminal profile as it is.
-- **Keep your guns**: every gun you have becomes your own.
-- **Animals can hold and fire guns.** Dead animals can be carried and put in your last vehicle.
-- **Super attack** and **Super throw**.
-- **Saved body shapes**, and body sliders with bigger limits.
-- **Addons** (Misc): shows the other `.asi` mods and VISE scripts it finds, with a switch for each. Windows only.
-- 13 new quick commands, such as `giveitem`, `remove`, `freecam2`, `hidehud`, `fog` and `rain`. All of them are in the [docs](docs/quick-commands.md).
+- **Tested on Warp** 0.1.5, and the Windows installer knows it: give it the folder that has `Play.exe` in it.
+- **My own cars** and **My own guns**: everything the game keeps as yours, with a way to remove each one. A car you own can also be spawned from the list, with its own look and plate.
+- **License Plate tab in the mechanic menu**, with every plate in the game. When you type the plate text you see it change on the back of the car.
+- **Driving, redone**: speeds in km/h, horn boost with its own strength, car jump on the handbrake, and real car guns that you pick in the weapon wheel.
+- **Save the driving options per car**: they come on by themselves when you get in.
+- **Refuel** and **Repair (keep deformation)**.
+- **Pay 'n' Spray takes any vehicle**, next to Any mechanic takes any vehicle.
+- **Add to Buck Me**: puts money on your Buck Me account.
+- 2 new quick commands: `owngun` and `buckme`.
 
 *Changed*
-- While you type in the menu or the quick bar, no key does anything in the game.
-- The mechanic has lamps only where it is dark, and a brightness slider.
-- Allow weapons anywhere also covers bombs inside buildings and safe areas, and Shoot anyone covers story and mission people.
+- **Guns from the menu are only borrowed**, so they no longer fill up the guns you own. **Make the gun in my hand my own** keeps one, and **Keep guns you find** keeps the ones you pick up in the game.
+- **Parts from other cars** fit much better, have real names, and show on the car while you go through them. Only **Apply** keeps a part, and the same button then says **Remove**.
+- Normal mechanics sell what the game gives them. Everything is unlocked only in your own mechanic menu.
+- Save & Load is now in Misc. The Tuning page is gone: its switches are in Vehicle Options, and the rest is in the mechanic menu.
+- While the menu is open, the arrow keys and the D-pad only move the menu.
 
 *Fixed*
-- God mode could stay on after you switched it off.
-- Turning into other characters again and again could crash the game.
-- Gun shop: default look, wraps, unique stats, and bundles that could not be picked.
-- Skipping the mission you are in now copies your saves first, and is not done if that fails.
+- Saved cars could be missing from the list, and settings were not saved by themselves.
+- A second spoiler, a truck bed or a turret could appear on a car while you looked through parts, and some parts could not be taken off.
+- Freecam2 could leave you stuck after you switched it off.
+- Police did not come back after you switched Never wanted off.
+- Every car said it had no tracker. Now only cars from the menu and cars you cleaned have none.
+- Spawning a vehicle could be refused in busy places.
+- Allow stealing cars unlocked every car on the map. Now it is only near safehouses.
+- With Allow weapons anywhere off, a gun could stay in your hands near a safehouse.
+- Pointing at a gun in the wheel and letting go now equips it.
+- `delveh` now also removes the vehicle you are in.
 
 *Linux*
-- Port 1.0.4-pengvin.1 with all of the above except the Addons page. Thanks to Joshuu for the review fixes in 1.0.3-pengvin.2.
+- Port 1.0.5-pengvin.1 with all of the above except the Warp part, which is for Windows.
 
 What changed in older versions is in the [changelog](CHANGELOG.md).
 
@@ -79,9 +84,11 @@ What changed in older versions is in the [changelog](CHANGELOG.md).
 
 **LMB:** pick the folder that has `larp-launcher.exe` in it. In the LMB launcher, leave **Clean Session** off, because it starts the game without mods.
 
+**Warp:** start the game with Warp once before you install. Then run the installer and paste the folder that has `Play.exe` in it. VYNE goes in Warp's mods folder, `%LOCALAPPDATA%\warp-hustler\program\mods`. In Warp, **Play with mods** has to be on (the **Mods** button on the Play page).
+
 **Updating:** close the game and run `INSTALL-VYNE.cmd` again. Your settings stay.
 
-**By hand:** install [VISE](https://github.com/letilav0/VISE) (it is in the `vise` folder of the zip; if you have it already, leave it), then copy what is in the zip's `plugins` folder into VISE's `plugins` folder. On LMB you don't need VISE: copy what is in `plugins` (`VYNE.asi` and the `VYNE` folder) into LMB's `mods` folder. Nothing goes in the GTA 6 folder.
+**By hand:** install [VISE](https://github.com/letilav0/VISE) (it is in the `vise` folder of the zip; if you have it already, leave it), then copy what is in the zip's `plugins` folder into VISE's `plugins` folder. On LMB and Warp you don't need VISE: copy what is in `plugins` (`VYNE.asi` and the `VYNE` folder) into LMB's `mods` folder, or into Warp's `%LOCALAPPDATA%\warp-hustler\program\mods`. Nothing goes in the GTA 6 folder.
 
 **Remove it:** run `UNINSTALL-VYNE.cmd`.
 

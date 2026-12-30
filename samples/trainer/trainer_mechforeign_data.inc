@@ -1177,14 +1177,15 @@ inline constexpr ForCar kForCars[] = {
 };
 constexpr std::uint32_t kForList = 0x5EB00000u, kForSect = 0x5EB10000u, kForTab = 0x5EB20000u, kForGroup = 0x5EB30000u, kForGone = 0x20u, kForGoneSect = 0xFFu;
 struct MechBtn { int list; const char* off; const char* on; };
-inline constexpr const char* kMechBtnTabs[] = {"Max Out Vehicle", "Turrets", "Guns & Launchers", "Protection", "Remove Parts"};
+inline constexpr const char* kMechBtnTabs[] = {"Max Out Vehicle", "Turrets", "Guns & Launchers", "Protection", "Remove Parts", "Plate Text"};
 inline constexpr MechBtn kMechBtns[] = {
     {0, "Max Out Vehicle Parts", nullptr},
-    {1, "Army Cannon Turret", "Take Off Army Cannon Turret"}, {1, "Machine Gun Turret", "Take Off Machine Gun Turret"}, {1, "Rocket Turret", "Take Off Rocket Turret"},
-    {2, "Side Machine Guns & Rockets", "Take Off Side Machine Guns & Rockets"}, {2, "Side Rocket Pods", "Take Off Side Rocket Pods"}, {2, "Flamethrower", "Take Off Flamethrower"},
-    {2, "Mine Dropper", "Take Off Mine Dropper"}, {2, "Take Off All Weapons", nullptr},
-    {3, "Bulletproof Glass", "Take Off Bulletproof Glass"}, {3, "Bulletproof Tyres", "Take Off Bulletproof Tyres"}, {3, "Armour Plating", "Take Off Armour Plating"},
-    {3, "Fire & Explosion Proof", "Take Off Fire & Explosion Proofing"}, {3, "Full Protection", "Take Off All Protection"},
+    {1, "Army Cannon Turret", "Army Cannon Turret - Applied"}, {1, "Machine Gun Turret", "Machine Gun Turret - Applied"}, {1, "Rocket Turret", "Rocket Turret - Applied"},
+    {2, "Side Machine Guns & Rockets", "Side Machine Guns & Rockets - Applied"}, {2, "Side Rocket Pods", "Side Rocket Pods - Applied"}, {2, "Flamethrower", "Flamethrower - Applied"},
+    {2, "Mine Dropper", "Mine Dropper - Applied"}, {2, "Take Off All Weapons", nullptr},
+    {3, "Bulletproof Glass", "Bulletproof Glass - Applied"}, {3, "Bulletproof Tyres", "Bulletproof Tyres - Applied"}, {3, "Armour Plating", "Armour Plating - Applied"},
+    {3, "Fire & Explosion Proof", "Fire & Explosion Proof - Applied"}, {3, "Full Protection", "Full Protection - Applied"},
     {4, "Remove All Other Cars' Parts", nullptr}, {4, "Remove Body Parts", nullptr}, {4, "Remove Roof Parts", nullptr}, {4, "Remove Engine & Exhaust Parts", nullptr},
     {4, "Remove Off-Road & Truck Parts", nullptr}, {4, "Remove Interior Parts", nullptr}, {4, "Remove Car Weapons", nullptr},
+    {5, "Change The Text", nullptr}, {5, "Random Text", nullptr},
 };

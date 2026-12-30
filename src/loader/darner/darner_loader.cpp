@@ -271,6 +271,36 @@ bool WriteCode(unsigned char* at, const void* what, std::size_t n) {
     return FlushInstructionCache(GetCurrentProcess(), at, n) != 0;
 }
 
+bool WarpGameFolder(const wchar_t* program, char* text, int size) {
+    wchar_t at[MAX_PATH * 2];
+    lstrcpyW(at, program);
+    int i = lstrlenW(at);
+    while (i > 0 && at[i - 1] != L'\\') --i;
+    at[i] = 0;
+    lstrcatW(at, L"warp.ini");
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, at, L"rb") || !f) return false;
+    char line[MAX_PATH * 3];
+    bool ok = false;
+    while (!ok && std::fgets(line, sizeof(line), f)) {
+        const char* s = line + std::strspn(line, " \t");
+        if (std::strncmp(s, "game", 4) != 0) continue;
+        s += 4;
+        s += std::strspn(s, " \t");
+        if (*s != '=') continue;
+        ++s;
+        s += std::strspn(s, " \t");
+        std::size_t n = std::strcspn(s, "\r\n");
+        while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) --n;
+        if (!n || n >= static_cast<std::size_t>(size)) break;
+        std::memcpy(text, s, n);
+        text[n] = 0;
+        ok = true;
+    }
+    std::fclose(f);
+    return ok;
+}
+
 void FindConvertedGamePaths(const wchar_t* core) {
     wchar_t root[MAX_PATH * 2];
     lstrcpyW(root, core);
@@ -289,6 +319,7 @@ void FindConvertedGamePaths(const wchar_t* core) {
         std::fread(text, 1, sizeof(text) - 1, f);
         std::fclose(f);
     }
+    if (!text[0]) WarpGameFolder(root, text, sizeof(text));
     char* s = text;
     if (std::memcmp(s, "\xEF\xBB\xBF", 3) == 0) s += 3;
     s[std::strcspn(s, "\r\n")] = 0;
@@ -309,7 +340,7 @@ void AtGameEntry() {
     wchar_t core[MAX_PATH * 2];
     if (!FindVyne(core)) return;
     FindConvertedGamePaths(core);
-    Log(LOADER_NAME ": converted game (LMB) at %p, game files %ls", g_program, g_game);
+    Log(LOADER_NAME ": converted game (LMB or Warp) at %p, game files %ls", g_program, g_game);
     const HMODULE dll = LoadLibraryExW(core, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!dll) { Log(LOADER_NAME ": could not load shvi_core.dll (error %lu)", GetLastError()); return; }
     const auto fn = reinterpret_cast<int(__cdecl*)(const TitleInfo*)>(GetProcAddress(dll, "victory_on_title_mapped"));

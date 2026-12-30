@@ -341,6 +341,7 @@ static const char* NoCombatTag(bool on) {
 
 namespace fc {
 static std::atomic<bool> on{false};
+static std::atomic<bool> aim{false};
 static int placed = -1;
 static std::string failed;
 static bool IsMe(uintptr_t ped) { return ped && IsPlayerId(Rd<unsigned>(ped + kIdOff)); }
@@ -466,7 +467,7 @@ static unsigned char D_equip(uintptr_t ped, uintptr_t item, uintptr_t prm) {
 static unsigned (*o_zone)(uintptr_t, uintptr_t) = nullptr;
 static unsigned D_zone(uintptr_t pl, uintptr_t t) {
     const unsigned r = o_zone(pl, t);
-    if (!on || !r || !IsMe(pl) || Protected(pl, t)) return r;
+    if (!aim || !r || !IsMe(pl) || Protected(pl, t)) return r;
     return 0;
 }
 static unsigned char (*o_def)(uintptr_t, unsigned) = nullptr;
@@ -480,7 +481,7 @@ template <int I> static unsigned char D_hold(uintptr_t self) {
 static unsigned (*o_ret)(uintptr_t, uintptr_t, uintptr_t, unsigned char*) = nullptr;
 static unsigned D_ret(uintptr_t hud, uintptr_t ped, uintptr_t w, unsigned char* out) {
     const unsigned s = o_ret(hud, ped, w, out);
-    if (on && out && *out && IsMe(ped)) *out = 0;
+    if (aim && out && *out && IsMe(ped)) *out = 0;
     return s;
 }
 static const unsigned kCombatInputs[] = {0x07ce1e61, 0xf84fa74f, 0xb238fe0b, 0x09add391, 0xac4bd4f1, 0xe30cd707, 0x73846677,
@@ -509,7 +510,7 @@ static void (*o_inRel)(uintptr_t, const unsigned char*, unsigned) = nullptr;
 static void D_inRel(uintptr_t m, const unsigned char* id, unsigned f) { if (on && CombatInput(m, id)) return; o_inRel(m, id, f); }
 static void (*o_locks)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
 static void D_locks(uintptr_t self, uintptr_t a, uintptr_t b) {
-    uintptr_t tg = on ? Targeting() : 0;
+    uintptr_t tg = aim ? Targeting() : 0;
     if (!tg || self != tg) { o_locks(self, a, b); return; }
     Wr<unsigned char>(self + 0x15f0, 1);
     o_locks(self, a, b);
@@ -520,7 +521,7 @@ static void D_locks(uintptr_t self, uintptr_t a, uintptr_t b) {
 static unsigned (*o_use)(uintptr_t, unsigned char, unsigned char, uintptr_t) = nullptr;
 static unsigned D_use(uintptr_t ped, unsigned char a, unsigned char b, uintptr_t sel) {
     const unsigned r = o_use(ped, a, b, sel);
-    if (!on || r == 1 || !IsMe(ped)) return r;
+    if (!aim || r == 1 || !IsMe(ped)) return r;
     if (r == 0x19 || r == 0x1f || r == 0x21 || r == 0x23) return 1;
     if (r == 0x1a && !AimsAtProtected(ped, Targeting())) return 1;
     return r;
@@ -528,7 +529,7 @@ static unsigned D_use(uintptr_t ped, unsigned char a, unsigned char b, uintptr_t
 static uintptr_t (*o_safety)(uintptr_t) = nullptr;
 static uintptr_t D_safety(uintptr_t tg) {
     const uintptr_t t = o_safety(tg);
-    if (!on || !t || !tg) return t;
+    if (!aim || !t || !tg) return t;
     const uintptr_t pl = Rd<uintptr_t>(tg + 8);
     if (!IsMe(pl)) return t;
     const unsigned char ty = Rd<unsigned char>(t + kTypeOff);
@@ -538,13 +539,13 @@ static uintptr_t D_safety(uintptr_t tg) {
 static unsigned char (*o_ncz)(uintptr_t, uintptr_t, uintptr_t) = nullptr;
 static unsigned char D_ncz(uintptr_t a, uintptr_t t, uintptr_t pos) {
     const unsigned char r = o_ncz(a, t, pos);
-    if (!on || !r || !IsMe(a) || Protected(a, t)) return r;
+    if (!aim || !r || !IsMe(a) || Protected(a, t)) return r;
     return 0;
 }
 static unsigned char (*o_tblk)(uintptr_t, unsigned) = nullptr;
 static unsigned char D_tblk(uintptr_t ped, unsigned slot) {
     const unsigned char r = o_tblk(ped, slot);
-    if (!on || !r || !IsMe(ped)) return r;
+    if (!aim || !r || !IsMe(ped)) return r;
     uintptr_t tg = Targeting();
     if (AimsAtProtected(ped, tg)) return r;
     if (tg) Wr<unsigned char>(tg + 0x15f0, 0), Wr<unsigned char>(tg + 0x15f2, 0), Wr<unsigned char>(tg + 0x15f3, 0);
@@ -553,7 +554,7 @@ static unsigned char D_tblk(uintptr_t ped, unsigned slot) {
 static unsigned char (*o_cfw)(uintptr_t, unsigned) = nullptr;
 static unsigned char D_cfw(uintptr_t ctx, unsigned c) {
     const unsigned char r = o_cfw(ctx, c);
-    if (!on || !r || !ctx) return r;
+    if (!aim || !r || !ctx) return r;
     const uintptr_t sh = Rd<uintptr_t>(ctx);
     if (!IsMe(sh)) return r;
     const uintptr_t t = Rd<uintptr_t>(ctx + 0x68);
@@ -606,7 +607,35 @@ static int Place() {
 }
 
 static bool g_anywhere = false;
-static void FcUpdate() { fc::on = (g_anywhere || g_on) && fc::placed > 0; }
+static int g_zone = 0;
+static void FcUpdate() { fc::on = g_anywhere && fc::placed > 0, fc::aim = (g_anywhere || (g_on && !g_zone)) && fc::placed > 0; }
+static int ZoneAsk() {
+    static const unsigned char kFind[16] = {0x56, 0x66, 0x85, 0xd2, 0x74, 0x57, 0x0f, 0xb7, 0xd2, 0x48, 0x89, 0xc8, 0x49, 0x89, 0xd1, 0x4d};
+    static const unsigned char kBit[6] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x58}, kWhy[6] = {0x56, 0x57, 0x48, 0x83, 0xec, 0x28};
+    int z = 0;
+    __try {
+        const uintptr_t p = PlayerPed(), g = Rd<uintptr_t>(reinterpret_cast<uintptr_t>(g_b) + 0x0999ABD8);
+        if (!p) return 0;
+        if (g && std::memcmp(g_b + 0x000E87B0, kFind, sizeof(kFind)) == 0 &&
+            Fn<unsigned char (*)(uintptr_t, unsigned, unsigned)>(0x000E87B0)(Rd<uintptr_t>(g + 0x20), Rd<unsigned short>(g + 0x28), 0x2C790E9Cu)) z |= 1;
+        const unsigned id = Rd<unsigned>(p + kIdOff);
+        alignas(16) unsigned char pos[16];
+        std::memcpy(pos, reinterpret_cast<void*>(p + 0x70), 16);
+        const auto bit = fc::o_volBit ? fc::o_volBit : std::memcmp(g_b + 0x04F68BD0, kBit, 6) == 0 ? Fn<unsigned char (*)(uintptr_t, unsigned, unsigned)>(0x04F68BD0) : nullptr;
+        for (unsigned b : {0x05u, 0x09u, 0x11u}) if (bit && bit(reinterpret_cast<uintptr_t>(pos), id, b)) z |= 2;
+        const auto why = fc::o_reason ? fc::o_reason : std::memcmp(g_b + 0x00632380, kWhy, 6) == 0 ? Fn<unsigned (*)(uintptr_t)>(0x00632380) : nullptr;
+        if (const unsigned r = why ? why(p) : 0; r && r != 0x0a && !fc::BypassReason(r)) z |= 4;
+    } __except (1) { return z; }
+    return z;
+}
+static int ZoneNow() {
+    unsigned long long sz = 0;
+    if (!g_b) g_b = vicat::TitleBase(&sz);
+    if (!g_b) return 0;
+    g_zone = ZoneAsk();
+    FcUpdate();
+    return g_zone;
+}
 
 static const char* Set(bool on) {
     static char msg[300];

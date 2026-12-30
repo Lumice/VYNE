@@ -11,7 +11,7 @@ static constexpr CgPart kCgParts[] = {
 static constexpr struct { int btn; unsigned id; } kCgBtn[] = {{CG_TANK, 0x7D49571Eu}, {CG_TWIN, 0xF412FAF2u}, {CG_ROCKETS, 0xC2B52987u}, {CG_GUNS, 0xF41B5611u}, {CG_FRONT, 0xEBCB1699u}, {CG_FLAME, 0x42DEF39Bu}};
 static constexpr struct { int kind; unsigned item; } kCgItem[] = {{CG_TANK, 0x163B0DF6u}, {CG_TWIN, 0x5AAE9333u}, {CG_GUNS, 0x5AAE9333u}, {CG_ROCKETS, 0xCEA17E4Bu}, {CG_FRONT, 0x4E585B87u}, {CG_FLAME, 0x8CC22E4Au}};
 struct CgGun { unsigned id = 0, fire = 0; float box[6] = {}; };
-struct CgCar { Ref car{}; ModelKey model = 0; std::uint32_t parts = 0; unsigned on = 0, done = 0; };
+struct CgCar { Ref car{}; ModelKey model = 0; std::uint32_t parts = 0; unsigned on = 0, done = 0; std::string plate; };
 struct CgMine { Vec3 at{}; Ref obj{}; std::uint64_t born = 0; bool made = false; };
 std::vector<CgCar> cg_;
 std::vector<CgMine> cgMines_;
@@ -28,7 +28,7 @@ bool cgLoaded_ = false, cgMade_ = false, cgMineKey_ = false, cgProof_[2] = {};
 void CgSave() {
     std::string o;
     char b[80];
-    for (const CgCar& c : cg_) if (c.on) std::snprintf(b, sizeof(b), "%016llX %08X %X\n", static_cast<unsigned long long>(c.model), c.parts, c.on), o += b;
+    for (const CgCar& c : cg_) if (c.on) std::snprintf(b, sizeof(b), "%016llX %08X %X [%s]\n", static_cast<unsigned long long>(c.model), c.parts, c.on, c.plate.c_str()), o += b;
     const std::string root = SvRoot();
     if (root.empty()) return;
     if (FILE* f = std::fopen((root + "carguns.txt").c_str(), "wb")) std::fwrite(o.data(), 1, o.size(), f), std::fclose(f);
@@ -40,13 +40,23 @@ void CgLoad() {
     if (!f) return;
     unsigned long long m = 0;
     unsigned p = 0, on = 0;
-    while (cg_.size() < 100 && std::fscanf(f, "%llx %x %x", &m, &p, &on) == 3) { CgCar c; c.model = m, c.parts = p, c.on = on & (1u << CG_MINES | kCgSafe); if (c.on) cg_.push_back(c); }
+    char line[120], pl[12];
+    while (cg_.size() < 100 && std::fgets(line, sizeof(line), f)) {
+        pl[0] = 0;
+        if (std::sscanf(line, "%llx %x %x [%9[^]]]", &m, &p, &on, pl) < 3) continue;
+        CgCar c; c.plate = pl; c.model = m, c.parts = p, c.on = on & (1u << CG_MINES | kCgSafe); if (c.on) cg_.push_back(c);
+    }
     std::fclose(f);
 }
 static std::uint32_t CgParts(const Ref& car) {
     std::uint32_t h = 2166136261u;
     for (const auto& p : CarParts(car)) h = (h ^ p.first) * 16777619u, h = (h ^ p.second) * 16777619u;
     return h;
+}
+static std::string CgPlate(const Ref& car) {
+    char p[9] = {};
+    const mny::u64 v = Valid(car) ? mny::Ptr(car) : 0;
+    return v && SvPlateRead(v, p) ? std::string(p) : std::string();
 }
 CgCar* CgOf(const Ref& car, bool make) {
     if (!Valid(car)) return nullptr;
@@ -58,11 +68,11 @@ CgCar* CgOf(const Ref& car, bool make) {
     for (CgCar& c : cg_) {
         if (c.model != m || (Valid(c.car) && A::DOES_ENTITY_EXIST(c.car))) continue;
         if (!asked) asked = true, parts = CgParts(car);
-        if (c.parts == parts) { c.car = car, c.done = 0; return &c; }
+        if (c.parts == parts && (c.plate.empty() || c.plate == CgPlate(car))) { c.car = car, c.done = 0; return &c; }
     }
     if (!make) { cgMissCar_ = car, cgMissAt_ = GetTickCount64() + 5000; return nullptr; }
     CgCar c;
-    c.car = car, c.model = m, c.parts = CgParts(car);
+    c.car = car, c.model = m, c.parts = CgParts(car), c.plate = CgPlate(car);
     cg_.push_back(c);
     return &cg_.back();
 }
@@ -143,6 +153,7 @@ void CgSafe(std::uint64_t now) {
     cgSafeAt_ = now + 400;
     for (CgCar& c : cg_) {
         if (!Valid(c.car) || !A::DOES_ENTITY_EXIST(c.car)) continue;
+        if (c.on) if (std::string pl = CgPlate(c.car); !pl.empty() && pl != c.plate) c.plate = std::move(pl), CgSave();
         const unsigned on = c.on & kCgSafe, off = c.done & ~on;
         const auto has = [&](int i) { return (on >> i & 1u) != 0; };
         const auto end = [&](int i) { return (off >> i & 1u) != 0; };
@@ -155,8 +166,8 @@ void CgSafe(std::uint64_t now) {
         if (has(CG_ARMOUR) || end(CG_ARMOUR)) {
             if (exists_("SET_VEHICLE_STRONG")) A::SET_VEHICLE_STRONG(c.car, has(CG_ARMOUR));
             if (has(CG_ARMOUR) && !wreck) {
-                if (exists_("GET_VEHICLE_ENGINE_HEALTH") && exists_("SET_VEHICLE_ENGINE_HEALTH") && A::GET_VEHICLE_ENGINE_HEALTH(c.car) < 900.0f) A::SET_VEHICLE_ENGINE_HEALTH(c.car, 1000.0f);
-                if (exists_("GET_VEHICLE_BODY_HEALTH") && exists_("SET_VEHICLE_BODY_HEALTH") && A::GET_VEHICLE_BODY_HEALTH(c.car) < 900.0f) A::SET_VEHICLE_BODY_HEALTH(c.car, 1000.0f);
+                if (exists_("GET_VEHICLE_ENGINE_HEALTH") && exists_("SET_VEHICLE_ENGINE_HEALTH") && A::GET_VEHICLE_ENGINE_HEALTH(c.car) < 0.9f) A::SET_VEHICLE_ENGINE_HEALTH(c.car, 1.0f);
+                if (exists_("GET_VEHICLE_BODY_HEALTH") && exists_("SET_VEHICLE_BODY_HEALTH") && A::GET_VEHICLE_BODY_HEALTH(c.car) < 0.9f) A::SET_VEHICLE_BODY_HEALTH(c.car, 1.0f);
             }
         }
         if (has(CG_FIRE) || end(CG_FIRE)) {
@@ -239,6 +250,7 @@ void CgTick() {
     wasShop |= shop;
     if (wardhook::mechSweep) wardhook::mechSweep(shop);
     const Ref now1 = shop && Valid(mechHeldVeh_) ? mechHeldVeh_ : ctx_.inVehicle ? ctx_.veh : Ref{};
+    PlateTick();
     if (const unsigned bits = wardhook::mechBtnAsk.exchange(0)) CgPress(bits, now1);
     if (Valid(now1) && !Same(now1, cgLast_)) cgLast_ = now1, cgPartsAt_ = now + 3000;
     CgCar* c = cg_.empty() ? nullptr : CgOf(cgLast_, false);

@@ -2,7 +2,7 @@
 
 <p align="center"><img src="images/weapons.png" alt="The Weapons page in VYNE" width="380"></p>
 
-**On this page:** [Ammo, damage and explosions](#ammo-damage-and-explosions) · [Weapon Spawner](#weapon-spawner) · [Gun shop](#gun-shop) · [Weapon editor](#weapon-editor) · [Gun Editor](#gun-editor) · [Saved loadouts](#saved-loadouts)
+**On this page:** [Ammo, damage and explosions](#ammo-damage-and-explosions) · [Weapon Spawner](#weapon-spawner) · [My own guns](#my-own-guns) · [Gun shop](#gun-shop) · [Weapon editor](#weapon-editor) · [Gun Editor](#gun-editor) · [Saved loadouts](#saved-loadouts)
 
 ## Ammo, damage and explosions
 
@@ -49,10 +49,15 @@
 - **Carry unlimited guns**: no one-per-slot limit
 - **Swap guns on the weapon wheel**: hold Tab / LB. The empty slot puts your long gun away
 - **Keep weapons when changing character**
-- **Keep your guns**: every gun you have becomes your own
+- **Keep guns you find**: they become your own. Guns from this menu do not
+- **Make the gun in my hand my own**: saved as yours
 - **Remove weapons and throwables**: everything you have, one row each. Enter takes it away
 - **Remove ALL my guns**: stash & loadout too
 - **Remove my STORED guns**: the ones on me stay
+
+## My own guns
+
+The guns the game keeps as yours, under headings such as Pistols, with a way to remove each one. Guns from the menu are borrowed and are not in this list, unless you make them your own.
 
 ## Gun shop
 

@@ -54,6 +54,7 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 | `launch` | Throw yourself up in the air |  |
 | `suicide` | Kill yourself | `die`, `killme` |
 | `money <amount>` | Give yourself cash | `cash`, `givemoney` |
+| `buckme <amount>` | Put money on your Buck Me account | `buck`, `bank` |
 | `become <ped or animal name>` | Turn into it | `be`, `turninto` |
 | `me` | Turn back into yourself | `unbecome`, `back`, `normal` |
 | `clone` | A copy of yourself next to you |  |
@@ -97,7 +98,8 @@ Press F5, type a command and press Enter. Commands with a switch take `on` or `o
 | `saveloadout [name]` | Save the weapons you carry | `saveguns` |
 | `removeguns` | Delete every weapon you own (asks once) | `removeall`, `clearguns` |
 | `removestored` | Delete the stored weapons (asks once) | `clearstored` |
-| `ownguns [on/off]` | Every gun you have becomes your own | `keepguns` |
+| `ownguns [on/off]` | Guns you find become your own, guns from this menu do not | `keepguns` |
+| `owngun` | The gun in your hand becomes your own | `keepgun`, `mygun` |
 
 ## Teleport commands
 

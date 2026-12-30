@@ -175,6 +175,16 @@ inline bool PlateText(u64 veh, const char* text) {
     if (mod) { __try { *reinterpret_cast<unsigned char*>(mod + mny_rva::veh_mod_comp_plate_dirty_off) |= 1; return true; } __except (1) {} }
     return false;
 }
+inline bool PlateRaw(u64 mod, char* p8) {
+    __try { std::memcpy(p8, reinterpret_cast<void*>(mod + mny_rva::veh_mod_comp_plate_text_off), 8); return true; } __except (1) { return false; }
+}
+inline std::string PlateNow(u64 veh) {
+    unsigned ecs; u64 mod, owner, data;
+    char p8[9] = {};
+    if (!Base() || !Ok(veh) || !PlateParts(veh, &ecs, &mod, &owner, &data) || !mod || !PlateRaw(mod, p8)) return {};
+    for (int i = 0; i < 8; ++i) if (p8[i] && !((p8[i] >= 'A' && p8[i] <= 'Z') || (p8[i] >= '0' && p8[i] <= '9') || p8[i] == ' ')) p8[i] = 0;
+    return p8;
+}
 inline bool PlateRandom(u64 veh, unsigned seed) {
     unsigned ecs; u64 mod, owner, data;
     if (!Base() || !Ok(veh) || !PlateParts(veh, &ecs, &mod, &owner, &data)) return false;

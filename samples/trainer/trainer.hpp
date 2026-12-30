@@ -138,6 +138,8 @@ namespace mechhook {
 inline std::atomic<bool> on{false};
 inline std::atomic<int> ready{0}, patched{0};
 inline void (*off)() = nullptr;
+inline std::atomic<bool> pns{false};
+inline void (*pnsOff)() = nullptr;
 }
 namespace condhook {
 inline std::atomic<std::uint64_t> obj[4];
@@ -214,6 +216,7 @@ inline std::atomic<unsigned long long> wardExitAt{0};
 inline const char* (*shootAny)(bool on) = nullptr;
 inline void (*detonateNote)(char* out, std::size_t room) = nullptr;
 inline const char* (*noCombatTag)(bool on) = nullptr;
+inline int (*zoneNow)() = nullptr;
 inline std::atomic<bool> recordAll{false};
 inline std::atomic<std::uint32_t> lastApp{0};
 inline std::atomic<unsigned long long> shopObj{0}, shopType{0}, shopProg{0};
@@ -263,11 +266,16 @@ inline std::atomic<unsigned long long> phObj{0}, phEnd{0}, phRun{0};
 inline std::atomic<int> phAsk{0}, phDone{0};
 inline std::atomic<unsigned long long> ownObj{0}, ownEnd{0}, ownLo{0}, ownHi{0};
 inline std::atomic<int> ownAsk{0}, ownDone{0};
+inline std::atomic<bool> ownList{false};
+inline std::mutex ownMu;
+inline std::vector<std::array<unsigned char, 16>> ownCars;
+inline bool (*ownLookGet)(std::uint32_t look, std::uint32_t& car, std::vector<unsigned>& parts, char plate[9]) = nullptr;
+inline std::uint32_t (*ownLookOf)(std::uint32_t) = nullptr;
 inline std::atomic<unsigned long long> phSeen{0}, phCamAt{0};
 inline std::atomic<bool> phShown{false}, phCam{false}, phClose{false}, phStill{false};
 inline std::atomic<int> phSay{0};
 inline std::atomic<float> phX{0.0f}, phY{0.0f}, phZ{0.0f}, phSpeed{15.0f}, phStick{0.0f};
-inline std::atomic<bool> menuOpen{false}, menuOver{false}, phNav{false}, menuLook{false}, menuType{false};
+inline std::atomic<bool> menuOpen{false}, menuOver{false}, phNav{false}, menuLook{false}, menuType{false}, menuKeys{false};
 inline std::atomic<float> phTurn{1.0f}, phPadX{0.0f}, phPadY{0.0f};
 inline std::atomic<long> phMx{0}, phMy{0};
 inline bool StudioLive() {
@@ -281,6 +289,7 @@ inline void TellLook() {
     const bool menu = menuOpen.load();
     unsigned f = menu ? (menuOver.load() ? 4u : 0u) | (menuLook.load() ? 0u : 1u) : 0u;
     if (StudioLive()) f |= phStill.load() ? 6u : 7u;
+    if (menuKeys.load() && !StudioLive()) f |= 16u;
     if (menuType.load()) f |= 8u;
     tell(f);
 }
@@ -316,6 +325,8 @@ inline bool (*makeupPart)(unsigned kit) = nullptr;
 inline int (*makeupPicked)() = nullptr;
 inline void (*shopClosed)() = nullptr;
 inline long long (*mechCash)(unsigned inv) = nullptr;
+inline std::atomic<bool> mechMine{false};
+inline void (*mechTree)(bool on) = nullptr;
 inline void (*mechFree)(bool on) = nullptr;
 inline std::atomic<std::uint32_t> shopFn{0};
 inline std::atomic<bool> fireHook{false};
@@ -350,6 +361,10 @@ inline int (*kitParts)(unsigned id, unsigned char* rec80, unsigned* parts2, int 
 inline bool (*pedWearsKit)(unsigned id) = nullptr;
 inline std::atomic<float> wheelF[3], wheelR[3];
 inline std::atomic<int> wheelsGot{0};
+inline std::atomic<unsigned long long> plateListAt{0};
+inline void (*plateFollow)(unsigned long long now) = nullptr;
+inline std::atomic<unsigned long long> plateLookAt{0};
+inline std::atomic<float> carBack{0};
 inline std::atomic<float> wheelNowF[3], wheelNowR[3];
 inline std::atomic<float> wheelRad{0};
 inline void (*wheelFollow)(unsigned long long now) = nullptr;
@@ -403,6 +418,8 @@ inline std::atomic<unsigned> mechVisit{0};
 inline std::string (*saveRoot)() = nullptr;
 inline void (*mechBtnTitles)() = nullptr;
 inline void (*mechSweep)(bool) = nullptr;
+inline int (*armSwap)(unsigned, int) = nullptr;
+inline std::atomic<int> mechPlateAsk{0};
 inline std::atomic<int> mechMaxOut{0};
 inline std::atomic<bool> seaDepth{false};
 inline std::atomic<float> seaSpotX{0}, seaSpotY{0};
@@ -2690,6 +2707,25 @@ inline bool VpIgnoreCrimes(void* ped, bool on) {
         return true;
     } __except (1) { return false; }
 }
+inline unsigned VpScriptNow() {
+    static const unsigned char sig[] = {0x56, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8d, 0x74, 0x24, 0x2c, 0x48, 0x89, 0xf1, 0xe8, 0xce, 0x0b, 0xdf, 0x03, 0x8b, 0x06, 0x48, 0x83, 0xc4, 0x30};
+    auto* f = reinterpret_cast<unsigned (*)()>(GameAt(0x011712A0, sig, sizeof(sig)));
+    if (!f) return 0xFFFFFFFFu;
+    __try { return f(); } __except (1) { return 0xFFFFFFFFu; }
+}
+inline bool VpPoliceReasonOff(void* ped, unsigned script) {
+    static const unsigned char sigOf[] = {0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x8b, 0x15, 0xab, 0xec, 0x77, 0x05, 0x8b, 0x82, 0x48, 0x01, 0x00, 0x00, 0x48, 0x8b, 0x92, 0x50, 0x01};
+    static const unsigned char sigOut[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x48, 0xbe, 0x98, 0x01, 0x00, 0x00, 0x48, 0x03, 0x35};
+    auto* of = reinterpret_cast<unsigned long long (*)(void*)>(GameAt(0x051CCAF0, sigOf, sizeof(sigOf)));
+    auto* out = reinterpret_cast<void (*)(unsigned long long, int, unsigned long long)>(GameAt(0x019D0A70, sigOut, sizeof(sigOut)));
+    if (!of || !out || !ped) return false;
+    __try {
+        const unsigned long long w = of(ped);
+        if (!Plausible(w)) return false;
+        out(w + 0x10, 6, static_cast<unsigned long long>(script) | 0x48391B87ull << 32);
+        return true;
+    } __except (1) { return false; }
+}
 inline int VpWeaponSlotLimit(void* ped, bool lift) {
     static const unsigned char sig[] = {0x48, 0x83, 0xec, 0x28, 0xe8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xc0,
                                         0x74, 0x09, 0x48, 0x8b, 0x40, 0x18, 0x48, 0x83, 0xc4, 0x28, 0xc3, 0x31};
@@ -3750,6 +3786,7 @@ public:
         { static const int k = CostSlot("BecomeTick"); CostMark(k); }
         EspTick();
         { static const int k = CostSlot("EspTick"); CostMark(k); }
+        DvTick(GetTickCount64());
         AutovyTick();
         { static const int k = CostSlot("AutovyTick"); CostMark(k); }
         OutlineTick();
@@ -3925,18 +3962,26 @@ public:
             {C::Player, "Animations", {"mny.anim", "mny.animsearch", "mny.animplay", "mny.animstop", "mny.animloop", "mny.animupper", "mny.animhold", "mny.animnpc", "leo.scengroup", "leo.scen", "leo.scensearch", "leo.scenstop"}},
             {C::Player, "Animations||Moves and reactions", {"mny.walk", "mny.drunkwalk", "mny.superpunch", "mny.superthrow", "mny.ragdoll", "mny.nohitreact", "mny.stealth", "mny.scenario"}},
             {C::Player, "Animations||Facial expressions", {"anim.face", "anim.faceoff"}},
-            {C::Player, "Items + Money", {"item.search", "player.cashamount", "player.givecash", "item.past"}},
+            {C::Player, "Items + Money", {"item.search", "player.cashamount", "player.givecash", "player.givebuck", "item.past"}},
             {C::Player, "Wanted level", {"player.clearwanted", "player.clearheat", "player.keepheatoff", "player.vpnowanted", "player.setwanted", "player.maxwanted", "player.ignored", "player.policeignore"}},
             {C::World, "Traffic chaos", {"mny.antigrav"}},
             {C::Teleport, "Trains", {"mny.train"}},
             {C::Vehicle, "Driving", {}},
-            {C::Vehicle, "Driving|Speed & power", {"veh.accel", "veh.brakes", "veh.grip", "veh.nitro", "veh.nolimit", "veh.engine", "veh.boostspeed", "veh.boost", "veh.stop", "veh.power", "veh.toppower", "veh.maxspeed", "veh.launch", "veh.seatbelt", "leo.speedo"}},
-            {C::Vehicle, "Driving|Handling", {"veh.steerbias", "veh.handbrake", "mny.drift", "mny.grip", "mny.vgravity", "veh.nogravity", "mny.downforce", "mny.sticky", "mny.superbrake", "veh.handcopy", "veh.handpaste", "veh.handdrift"}},
-            {C::Vehicle, "Driving|Tricks", {"veh.autoflip", "veh.flip", "veh.burnout", "mny.jumparound", "mny.carjump", "mny.hornboost", "mny.vehguns", "leo.hop", "leo.vfreeze", "veh.invisible"}},
+            {C::Vehicle, "Driving|Speed & power", {"veh.accel", "veh.power", "veh.toppower", "veh.brakes", "veh.grip"}},
+            {C::Vehicle, "Driving|Speed & power||Nitro and boost", {"veh.nitro", "veh.nitropower", "veh.boost", "veh.boostkmh"}},
+            {C::Vehicle, "Driving|Speed & power||Speed limit", {"veh.nolimit", "veh.maxkmh", "leo.speedo"}},
+            {C::Vehicle, "Driving|Speed & power||Engine and driver", {"veh.engine", "veh.stop", "veh.launch", "veh.seatbelt"}},
+            {C::Vehicle, "Driving|Handling", {"mny.grip", "mny.drift", "veh.steerbias", "veh.handbrake", "mny.superbrake"}},
+            {C::Vehicle, "Driving|Handling||Gravity and road hold", {"mny.vgravity", "veh.nogravity", "mny.sticky", "mny.downforce"}},
+            {C::Vehicle, "Driving|Handling||Copy to another car", {"veh.handcopy", "veh.handpaste", "veh.handdrift"}},
+            {C::Vehicle, "Driving|Horn Boost, Jumps & Car Guns", {"mny.hornboost", "veh.hornpower", "mny.carjump", "veh.jumppower", "leo.hop", "mny.jumparound"}},
+            {C::Vehicle, "Driving|Horn Boost, Jumps & Car Guns||Car guns, pick one in the weapon wheel", {"veh.gun1", "veh.gun2", "veh.gun3", "veh.gun4", "veh.gun5", "veh.gun6", "veh.gun7", "veh.gun8"}},
+            {C::Vehicle, "Driving|Horn Boost, Jumps & Car Guns||Flip, burnout, freeze and hide", {"veh.autoflip", "veh.flip", "veh.burnout", "leo.vfreeze", "veh.invisible"}},
             {C::Vehicle, "Driving|Autopilot", {"leo.drivewp", "leo.drivewander", "leo.drivestop"}},
             {C::Vehicle, "Driving|Condition", {"veh.clean", "veh.fixtyres", "veh.refuel", "veh.inffuel", "veh.bursttyres", "veh.extinguish", "veh.explode", "veh.wreck", "veh.delete"}},
-            {C::Vehicle, "Protection", {"leo.bptyres", "veh.god", "veh.ghost", "veh.repair", "veh.autorepair", "leo.novisdmg", "leo.wheels"}},
+            {C::Vehicle, "Protection", {"leo.bptyres", "veh.god", "veh.ghost", "veh.repair", "veh.repairkeep", "veh.autorepair", "leo.novisdmg", "leo.wheels"}},
             {C::Vehicle, "Vehicle Options", {"veh.spawninside", "veh.spawnclean", "veh.delprev", "veh.repair", "veh.tracker", "veh.autotracker", "veh.ejectdriver", "veh.explode", "veh.delete"}},
+            {C::Vehicle, "Vehicle Options||Mechanic menu", {"mech.any", "mech.pns", "mech.allparts", "mech.offparts", "mech.lamps", "mech.bright"}},
             {C::Weapons, "Ammo, damage and explosions", {
                                                          "weapon.infclip", "weapon.fullauto", "weapon.rapid", "weapon.rapidspeed", "weapon.autorefill",
                                                          "weapon.impact", "weapon.ammosize", "weapon.accurate", "weapon.slowaim",
@@ -3955,7 +4000,7 @@ public:
             {C::Story, "Collectibles", {"rare.set", "rare.setgive", "rare.setall", "rare.stop"}},
             {C::Story, "Documents", {"rare.doc", "rare.docgive", "rare.docall", "rare.docstop"}},
             {C::Story, "Phone apps", {"player.phoneapps"}},
-            {C::Weapons, "Weapon Spawner", {"weapon.equipsearch", "weapon.gunshop", "weapon.gunshopto", "weapon.givealldirect", "weapon.carryall", "weapon.wheelswap", "my.keepweapons", "weapon.ownguns", "weapon.removeall", "weapon.removestored"}},
+            {C::Weapons, "Weapon Spawner", {"weapon.equipsearch", "weapon.gunshop", "weapon.gunshopto", "weapon.givealldirect", "weapon.carryall", "weapon.wheelswap", "my.keepweapons", "weapon.ownguns", "weapon.ownthis", "weapon.removeall", "weapon.removestored"}},
             {C::Spawn, "Vehicles", {"spawn.vsearch", "spawn.model", "spawn.vehicle", "spawn.vehiclecopy", "spawn.vbrowse"}},
             {C::Spawn, "Peds", {"spawn.psearch", "spawn.pedmodel", "spawn.pedcount", "spawn.pedlook", "spawn.ped", "spawn.pedcopy", "spawn.clone", "spawn.pedai", "spawn.pbrowse"}},
             {C::Spawn, "Items", {}},
@@ -3979,14 +4024,13 @@ public:
             {C::World, "Chaos", {"leo.blackhole", "leo.meteors", "leo.lightning", "leo.storm", "leo.blackout", "leo.waves"}},
             {C::Vehicle, "Customize Vehicle", {}},
             {C::Vehicle, "Customize Vehicle|Max out & whole car", {"mny.maxupgrade", "mny.lscmax", "leo12.maxlook", "leo12.maxgo", "cz.random", "veh.disguise", "cz.stock"}},
-            {C::Vehicle, "Customize Vehicle|Shine, neon, lights & plate text", {"mny.gloss", "mny.tint", "leo.tint", "leo.rainbow", "leo.rainbowspeed", "mny.combo", "mny.neon", "mny.neoncol", "mny.neonrainbow", "veh.hlr", "veh.hlg", "veh.hlb", "veh.hlapply", "mny.plate", "mny.platerandom"}},
+            {C::Vehicle, "Customize Vehicle|Shine, neon & lights", {"mny.gloss", "mny.tint", "leo.tint", "leo.rainbow", "leo.rainbowspeed", "mny.combo", "mny.neon", "mny.neoncol", "mny.neonrainbow", "veh.hlr", "veh.hlg", "veh.hlb", "veh.hlapply"}},
             {C::Vehicle, "Customize Vehicle|Parts the mechanic doesn't have", {"cz.scan"}},
             {C::Vehicle, "Customize Vehicle|Vehicle Controls", {}},
             {C::Vehicle, "Customize Vehicle|Vehicle Controls|Lights", {"veh.lights", "veh.fullbeam", "veh.interiorlight", "veh.hazards", "leo.indl", "leo.indr", "mny.lights"}},
             {C::Vehicle, "Customize Vehicle|Vehicle Controls|Doors & windows", {"veh.locks", "mny.lock", "veh.opendoors", "veh.closedoors", "veh.door0", "veh.door1", "veh.door2", "veh.door3", "veh.door4", "veh.door5", "veh.breakdoors", "leo.windown", "leo.winup", "leo.winoff"}},
             {C::Vehicle, "Customize Vehicle|Vehicle Controls|Engine & sound", {"veh.engine", "veh.keepengine", "veh.alarm", "mny.siren", "veh.mutesiren", "mny.radiomute"}},
             {C::Vehicle, "Customize Vehicle|Extras", {"veh.shuffleseat", "leo8.trattach", "leo8.trdetach", "leo10.air", "leo10.lift", "leo10.water", "veh.notracker", "veh.driveonwater", "veh.own", "veh.warpnearest", "veh.convoy", "veh.convoyoff"}},
-            {C::Vehicle, "Tuning", {"mech.open", "mech.any", "mech.allparts", "mech.offparts", "mech.lamps", "mech.bright", "mech.unstick", "mech.forget"}},
             {C::Weapons, "Weapon editor", {"wep.head", "wep.enemy", "wep.rate", "wep.acc", "shop.recweapon"}},
             {C::Spawn, "Place objects", {"obj.group", "obj.prop", "obj.search", "obj.spawn", "spawn.objectcopy", "obj.grab", "obj.hold", "obj.dist", "obj.height", "obj.turn", "obj.ground", "obj.freeze", "obj.solid", "obj.alpha", "obj.copy", "obj.delete", "obj.drop"}},
             {C::World, "Particles", {"fx.set", "fx.load", "fx.list", "fx.pick", "fx.search", "fx.size", "fx.once", "fx.feet", "fx.trail", "fx.loop", "fx.clear"}},
@@ -4018,14 +4062,14 @@ public:
                 anyGroup = true;
             }
         }
-        const char* head = !anyGroup ? nullptr : cat == Category::Vehicle ? "Tuning||More" : "More";
+        const char* head = !anyGroup ? nullptr : "More";
         static const char* const kHidden[] = {"story.chapter", "story.logscripts", "story.snapshot", "player.pedsearchmodel", "player.pedinfo", "player.model", "player.playstory", "player.become",
                                               "player.pedcopylook", "player.pedgoto", "player.pedspawnhere", "player.autoheal", "player.realwardrobe", "player.wardmodel", "player.wardrobeback", "body.search", "body.part", "body.step", "body.apply", "body.remove", "obj.all", "obj.spawnall",
                                               "player.vitalindex", "player.vitalvalue", "player.nodamage", "player.neverwanted", "player.wantedoff",
                                               "player.stamina", "player.abilitycharge", "player.abilityreset", "player.moverate", "player.fastrun",
                                               "player.entitygravity", "spawn.loadall", "spawn.distance", "spawn.cheatvehicle", "spawn.cheatcar",
                                               "spawn.cheatcarspawn", "spawn.vehicleexp", "spawn.collectvehicles", "spawn.pedscan", "spawn.charlist", "spawn.charinfo"};
-        if (cat != Category::Misc && cat != Category::World && cat != Category::Player && cat != Category::Weapons)
+        if (cat != Category::Misc && cat != Category::World && cat != Category::Player && cat != Category::Weapons && cat != Category::Vehicle)
         for (auto& f : features_) {
             if (f.cat != cat || std::find(placed.begin(), placed.end(), &f) != placed.end()) continue;
             if (std::any_of(std::begin(kHidden), std::end(kHidden), [&](const char* h) { return f.id == h; })) continue;
@@ -4120,7 +4164,7 @@ public:
         rootEntries_.clear();
         Page& vsPage = menu.AddPage("Vehicle Spawner");
         HkLoad();
-        lp_[LP_GUN].page = nullptr, gunRows_.clear(), lp_[LP_ITEM].page = nullptr, itemRows_.clear(), rmPage_[0] = rmPage_[1] = nullptr, hkMenu_ = &menu;
+        lp_[LP_GUN].page = nullptr, gunRows_.clear(), lp_[LP_ITEM].page = nullptr, itemRows_.clear(), rmPage_[0] = rmPage_[1] = nullptr, owPage_[0] = owPage_[1] = nullptr, owIn_[0] = owIn_[1] = false, hkMenu_ = &menu;
         lp_[LP_FAV].page = &menu.AddPage("Favourites");
         rootEntries_.push_back({"Favourites", lp_[LP_FAV].page, "The features you picked, and a search to add more"});
         static constexpr Category kHome[] = {Category::Player, Category::Vehicle, Category::Weapons, Category::Teleport, Category::Spawn,
@@ -4172,8 +4216,6 @@ public:
         if (static_cast<Category>(c) == Category::Vehicle)
             if (Feature* top = Find("mech.open")) {
                 FeatureRow(*sub, *top);
-                if (Feature* fix = Find("veh.repair")) FeatureRow(*sub, *fix);
-                if (Feature* own = Find("veh.own")) FeatureRow(*sub, *own);
             }
         std::map<std::string, Page*> made;
         const char* shapeSect = nullptr;
@@ -4202,13 +4244,11 @@ public:
                           || std::strstr(entry.first, "Customize") != nullptr || !std::strcmp(entry.first, "Player Stats");
                 parent->Submenu(titles.back().c_str(), np);
                 made[entry.first] = &np;
-#ifndef SHVI_VO_ONLY
                 if (std::strstr(entry.first, "|Body shape")) {
                     bodySaves_ = &menu.AddPage("Saved body shapes");
                     SvPage(menu, *bodySaves_, SV_BODY);
                     np.Submenu("Saved body shapes", *bodySaves_).Hint("Save how the sliders are now, and switch back to it with one press");
                 }
-#endif
                 sub = &np;
                 shapeSect = nullptr;
             }
@@ -4238,6 +4278,8 @@ public:
             if (lp_[LP_ITEM].page == &p) { if (f.id != "item.search") itemRows_.push_back(&f); continue; }
             FeatureRow(p, f);
         }
+        if (static_cast<Category>(c) == Category::Vehicle)
+            if (auto itD = made.find("Driving"); itD != made.end()) DvPage(menu, *itD->second);
         if (static_cast<Category>(c) == Category::Vehicle)
             for (const char* hub : {"Customize Vehicle|Parts the mechanic doesn't have"})
                 if (auto itH = made.find(hub); itH != made.end()) BuildCzCustomize(menu, *itH->second);
@@ -4319,16 +4361,21 @@ public:
             if (bodySaves_) svRoot.Submenu("Body shapes", *bodySaves_).Hint("Save your body sliders, and get them back");
             pages[static_cast<int>(Category::Vehicle)]->Submenu("Saved cars", sc).Hint("Save the car you are in with every part, and bring it back");
             pages[static_cast<int>(Category::Weapons)]->Submenu("Saved loadouts", sg).Hint("Save the weapons you carry with their parts, and get them back");
+            owPage_[0] = &menu.AddPage("My own guns"), owPage_[1] = &menu.AddPage("My own cars");
+            pages[static_cast<int>(Category::Weapons)]->Submenu("My own guns", *owPage_[0]).Hint("The guns the game keeps as yours, with a way to remove each one");
+            pages[static_cast<int>(Category::Vehicle)]->Submenu("My own cars", *owPage_[1]).Hint("The cars the game keeps as yours, with a way to remove each one");
         }
-        pages[static_cast<int>(Category::Vehicle)]->Put("Vehicle Spawner", 3);
-        pages[static_cast<int>(Category::Vehicle)]->Put("Saved cars", 4);
+        pages[static_cast<int>(Category::Vehicle)]->Put("Vehicle Spawner", 1);
+        pages[static_cast<int>(Category::Vehicle)]->Put("Saved cars", 2);
+        pages[static_cast<int>(Category::Vehicle)]->Put("My own cars", 3);
+        for (const char* id : {"veh.repair", "veh.refuel", "veh.own"}) if (Feature* f = Find(id)) FeatureRow(*pages[static_cast<int>(Category::Vehicle)], *f);
         GunCats(menu);
         ItemPages(menu);
         LpFill(LP_GUN);
         LpFill(LP_FAV);
         HkPages(menu, set);
         set.Toggle("Save everything automatically", &svAutoSave_, [this] { SvAutoSwitch(); }).Hint("Every switch and slider you change is saved by itself and comes back about 15 seconds after you start the game");
-        set.Submenu("Save & Load", svRoot).Hint("Your cars, weapon loadouts and this menu's settings");
+        pages[static_cast<int>(Category::Misc)]->Submenu("Save & Load", svRoot).Hint("Your cars, weapon loadouts and this menu's settings");
         static const std::vector<std::string> kNotify = {"Only when something goes wrong", "Every message", "Off"};
         set.Choice("Notifications", &settings.notify, kNotify, [this] { PrefSave(); }).Hint("Messages at the top right. Nothing is there the rest of the time");
         set.Toggle("Show coordinates", &settings.showCoords, [this] { PrefSave(); }).Hint("Position, heading and speed at the top right, on its own");
@@ -4948,7 +4995,6 @@ private:
         if (!Valid(ctx_.ped) || ctx_.inVehicle) return;
         const Feature* wf = Find("weapon.wheelcycle");
         if (!wf || !wf->on) return;
-        if (Feature* sa = Find("player.safearms"); sa && !sa->on) { sa->on = true; Log("trainer: wheel cycle: weapons anywhere switched on (wheel unlocked in safe areas)"); }
         struct PadState { unsigned long packet; unsigned short buttons; unsigned char lt, rt; short lx, ly, rx, ry; };
         using GetFn = unsigned long(__stdcall*)(unsigned long, PadState*);
         static GetFn get = nullptr;
@@ -5023,7 +5069,7 @@ private:
             ++tries;
             const int rc = WswGive(h, 1);
             if (rc == -2) tries = 4;
-            if (rc == 1) ++gaOk_;
+            if (rc == 1) ++gaOk_, OgLend(h);
             ++gaPos_;
             WswSay("GIVING EVERY GUN: " + std::to_string(gaPos_) + " / " + std::to_string(gaQueue_.size()) + " (" + std::to_string(gaOk_) + " TAKEN)", 1500);
             return;
@@ -6012,12 +6058,43 @@ private:
         (void)v; (void)s;
 #endif
     }
+    std::string plateOld_, plateShown_;
+    bool plateLive_ = false, plateKeep_ = false;
+    mny::u64 PlatePtr() {
+        if (wardhook::menuUp.load() && Valid(mechHeldVeh_)) return mny::Ptr(mechHeldVeh_);
+        if (ctx_.inVehicle) return mny::Ptr(ctx_.veh);
+        const Ref last = exists_("GET_PLAYERS_LAST_VEHICLE") ? static_cast<Ref>(A::GET_PLAYERS_LAST_VEHICLE()) : Ref{};
+        return Valid(last) && A::DOES_ENTITY_EXIST(last) ? mny::Ptr(last) : 0;
+    }
+    void PlateTick() {
+        if (const int ask = wardhook::mechPlateAsk.exchange(0)) {
+            if (ask == 1) SearchStart("@text:mny.plate");
+            else if (const mny::u64 v = PlatePtr(); !v || !mny::PlateRandom(v, static_cast<unsigned>(GetTickCount64() * 2654435761u))) WswSay("NO PLATE ON THIS VEHICLE", 2500);
+        }
+        const bool typing = searching_ && searchId_ == "@text:mny.plate";
+        if (typing && !plateLive_) {
+            const mny::u64 v = PlatePtr();
+            plateOld_ = v ? mny::PlateNow(v) : std::string(), plateShown_.clear(), plateKeep_ = false, plateLive_ = true;
+        }
+        if (!plateLive_) return;
+        if (!typing) {
+            plateLive_ = false;
+            if (!plateKeep_ && !plateShown_.empty() && !plateOld_.empty()) if (const mny::u64 v = PlatePtr()) mny::PlateText(v, plateOld_.c_str());
+            return;
+        }
+        if (searchText_.size() > 8) searchText_.resize(8);
+        if (searchText_ == plateShown_) return;
+        plateShown_ = searchText_;
+        if (plateShown_.empty() && plateOld_.empty()) return;
+        if (const mny::u64 v = PlatePtr()) mny::PlateText(v, plateShown_.empty() ? plateOld_.c_str() : plateShown_.c_str());
+    }
     void MnyText(const std::string& what, const std::string& text) {
 #ifdef _WIN32
         if (what == "mny.svname") { SvNamed(text); return; }
         if (what == "mny.plate") {
-            const mny::u64 v = ctx_.inVehicle ? mny::Ptr(ctx_.veh) : mny::CurrentVehicle();
-            const bool ok = v && mny::PlateText(v, text.c_str());
+            const mny::u64 v = PlatePtr();
+            const bool ok = v && (text.empty() && plateOld_.empty() ? true : text.empty() ? mny::PlateText(v, plateOld_.c_str()) : mny::PlateText(v, text.c_str()));
+            plateKeep_ = true;
             flash_ = ok ? "PLATE: " + text : "NO PLATE ON THIS VEHICLE";
             flashUntil_ = GetTickCount64() + 2500;
         }
@@ -6104,6 +6181,22 @@ private:
             if (id != 0xFFFFFFFFu && (RawNative("IS_INCIDENT_VALID", {id, 0})[0] & 0xFF)) RawNative("DELETE_INCIDENT", {id});
         }
     }
+    std::vector<Ref> policePeds_;
+    std::vector<unsigned> policeScripts_;
+    void PoliceBack() {
+        for (const Ref& r : policePeds_) {
+            if (!Valid(r) || !A::DOES_ENTITY_EXIST(r)) continue;
+            void* p = shvi::entity_ptr(r);
+            vicat::VpIgnoreCrimes(p, false);
+            for (const char* n : {"_0xCC94A82A03884C23", "SET_DISABLE_AMBIENT_MELEE_MOVE", "_0x7B8DBF7F6AEE79ED", "_0x69669A8B7D0EE1ED", "_0xC1633965659D7DBA"})
+                if (shvi::native_exists(n)) RawNative(n, {r.lo, r.hi, 0u});
+            if (exists_("SET_POLICE_IGNORE_PLAYER")) A::SET_POLICE_IGNORE_PLAYER(r, false);
+            int n = 0;
+            for (unsigned s : policeScripts_) n += vicat::VpPoliceReasonOff(p, s);
+            Log("trainer: never wanted: the police see this character again (" + std::to_string(n) + " of " + std::to_string(policeScripts_.size()) + " reasons taken out)");
+        }
+        policePeds_.clear(), policeScripts_.clear();
+    }
     void NeverWanted(Ctx& c, bool on) {
         for (const char* id : {"player.neverwanted", "player.vpnowanted"}) if (Feature* o = Find(id)) o->on = on;
 #ifdef _WIN32
@@ -6116,6 +6209,11 @@ private:
                 if (shvi::native_exists(n)) RawNative(n, {c.ped.lo, c.ped.hi, on ? 1u : 0u});
                 else if (on && !policeOff_) Log(std::string("trainer: never wanted: not in this game: ") + n);
             if (exists_("SET_POLICE_IGNORE_PLAYER")) A::SET_POLICE_IGNORE_PLAYER(c.ped, on);
+            if (on) {
+                if (std::none_of(policePeds_.begin(), policePeds_.end(), [&](const Ref& r) { return r.lo == c.ped.lo && r.hi == c.ped.hi; })) policePeds_.push_back(c.ped);
+                const unsigned s = vicat::VpScriptNow();
+                if (std::find(policeScripts_.begin(), policeScripts_.end(), s) == policeScripts_.end()) policeScripts_.push_back(s);
+            } else PoliceBack();
             if (on != policeOff_) Log(on ? "trainer: never wanted: stars and police switched off" : "trainer: never wanted: stars and police back on");
             policeOff_ = on;
         }
@@ -6312,6 +6410,8 @@ private:
 #include "trainer_gunpages.inc"
 #include "trainer_itempages.inc"
 #include "trainer_remove.inc"
+#include "trainer_owned.inc"
+#include "trainer_driving.inc"
 #include "trainer_god.inc"
 #include "trainer_punch.inc"
 #include "trainer_freecam.inc"
@@ -6883,10 +6983,11 @@ public:
         const std::uint64_t now = GetTickCount64();
         if (open) dpAt_ = now, dpHeld_ = true;
         else if (dpHeld_) {
-            const bool down = ((GetAsyncKeyState(VK_UP) | GetAsyncKeyState(VK_DOWN) | GetAsyncKeyState(VK_LEFT) | GetAsyncKeyState(VK_RIGHT)) & 0x8000) || (mny::ReadPad().buttons & 0xF);
+            const bool down = ((GetAsyncKeyState(VK_UP) | GetAsyncKeyState(VK_DOWN) | GetAsyncKeyState(VK_LEFT) | GetAsyncKeyState(VK_RIGHT) | GetAsyncKeyState(VK_RETURN) | GetAsyncKeyState(VK_BACK)) & 0x8000) || (mny::ReadPad().buttons & 0x300F);
             if (down) dpAt_ = now;
             else if (now > dpAt_ + 250) dpHeld_ = false;
         }
+        wardhook::menuKeys.store(dpHeld_);
         if (dpHeld_) DpadOff();
         static const bool have = exists_("IS_PED_RUNNING_MOBILE_PHONE_TASK");
         const bool phone = have && Valid(ctx_.ped) && A::IS_PED_RUNNING_MOBILE_PHONE_TASK(ctx_.ped, false);
@@ -9323,6 +9424,7 @@ public:
         const int count = many > 0 ? many : 1;
         int rc = -9; const char* via = "none";
         const unsigned giveHash = p.give;
+        if (SvReal(giveHash)) OgLend(giveHash);
         bool have = false;
         int rcGive = -9, rcSwap = -9, rcFit1 = -9, rcStash = -9, rcItem = -9, rcLim = -9;
 #ifdef _WIN32
@@ -10036,7 +10138,14 @@ public:
         unsigned cap = 0;
         const int used = PoolUsed(kind == SHVI_ENTITY_PED ? mny_rva::ped_pool : kind == SHVI_ENTITY_VEHICLE ? mny_rva::vehicle_pool : mny_rva::object_pool, &cap);
         if (used < 0) return true;
-        if (used < static_cast<int>(cap - cap / 10)) return true;
+        const int keep = kind == SHVI_ENTITY_VEHICLE ? 3 : static_cast<int>(cap / 10);
+        if (static_cast<int>(cap) - used > keep) return true;
+        if (kind == SHVI_ENTITY_VEHICLE) {
+            int now = used, i = 0;
+            for (; i < 1200 && now >= 0 && static_cast<int>(cap) - now <= keep; ++i) { shvi::wait(0); now = PoolUsed(mny_rva::vehicle_pool, &cap); }
+            Log("trainer: spawn: " + std::to_string(used) + " vehicle places taken, waited " + std::to_string(i) + " frames, now " + std::to_string(now));
+            if (now < 0 || static_cast<int>(cap) - now > 0) return true;
+        }
         const char* what = kind == SHVI_ENTITY_PED ? "PEOPLE" : kind == SHVI_ENTITY_VEHICLE ? "VEHICLES" : "OBJECTS";
         cheatNote_ = std::string("THE GAME IS FULL OF ") + what + ", CLEAR SOME FIRST";
         char b[120];
@@ -10208,12 +10317,14 @@ public:
             DWORD fpid = 0;
             GetWindowThreadProcessId(GetForegroundWindow(), &fpid);
             const bool key = !mny::typing.load() && fpid == GetCurrentProcessId() && (GetAsyncKeyState(VK_LSHIFT) & 0x8000);
-            if (key || A::IS_CONTROL_PRESSED(0, kHorn)) avNitroUntil_ = GetTickCount64() + 120;
+            if (key || (!FeatOnId("mny.hornboost") && A::IS_CONTROL_PRESSED(0, kHorn))) avNitroUntil_ = GetTickCount64() + 120;
         }
         if (GetTickCount64() < avNitroUntil_ && fs < 110.0f) {
-            const float push = 22.0f * static_cast<float>(dt);
+            const Feature* np = Find("veh.nitropower");
+            const float push = (np ? np->f : 22.0f) * static_cast<float>(dt);
             ax += fw.x * push, ay += fw.y * push, az += fw.z * push;
         }
+        DvPush(v, fw, fs, static_cast<float>(dt), ground, &ax, &ay, &az);
         if (ax == 0 && ay == 0 && az == 0) return;
         A::SET_ENTITY_VELOCITY(v, V(px + ax, py + ay, pz + az));
     }
@@ -11398,7 +11509,14 @@ private:
         Toggle(C::Player, "player.ignored", "Everyone ignores player", {"SET_EVERYONE_IGNORE_PLAYER"}, Hold::Interval,
                [](Ctx& c, Feature& f) { A::SET_EVERYONE_IGNORE_PLAYER(c.ped, f.on); });
         Toggle(C::Player, "player.policeignore", "Police ignore player", {"SET_POLICE_IGNORE_PLAYER"}, Hold::Interval,
-               [](Ctx& c, Feature& f) { A::SET_POLICE_IGNORE_PLAYER(c.ped, f.on); });
+               [this](Ctx& c, Feature& f) {
+                   A::SET_POLICE_IGNORE_PLAYER(c.ped, f.on);
+#ifdef _WIN32
+                   static std::vector<unsigned> under;
+                   if (f.on) { if (const unsigned s = vicat::VpScriptNow(); std::find(under.begin(), under.end(), s) == under.end()) under.push_back(s); }
+                   else if (!policeOff_) { for (unsigned s : under) vicat::VpPoliceReasonOff(shvi::entity_ptr(c.ped), s); under.clear(); }
+#endif
+               });
         Toggle(C::Player, "player.invisible", "Invisible", {"SET_ENTITY_VISIBLE"}, Hold::Interval,
                [](Ctx& c, Feature& f) { A::SET_ENTITY_VISIBLE(c.ped, !f.on); });
         Int(C::Player, "player.alpha", "Opacity", {"SET_ENTITY_ALPHA"}, 255, 0, 255, 15,
@@ -11446,7 +11564,7 @@ private:
                    [this](Ctx&, Feature&) { TrunkHere(); });
             Action(C::Weapons, "weapon.stashrare", "Put every gun in stash", {}, [this](Ctx&, Feature&) {
                 int ok = 0;
-                for (const auto& p : wpick_) if (WswStash(p.give, p.rareItem, "") == 1) ++ok;
+                for (const auto& p : wpick_) if (WswStash(p.give, p.rareItem, "") == 1) ++ok, OgLend(p.give);
                 WswSay("STASH: " + std::to_string(ok) + " OF " + std::to_string(wpick_.size()) + " GUNS TAKEN - CHECK THE LOADOUT SCREEN", 5000);
             });
             Toggle(C::Weapons, "weapon.fitvariant", "Try to fit uniques onto the gun in-hand (experimental; OFF = unique goes to your trunk)", {}, Hold::Interval, [](Ctx&, Feature&) {});
@@ -11480,12 +11598,17 @@ private:
                 GrStart(true);
             });
         }
-        Toggle(C::Weapons, "weapon.ownguns", "Keep your guns: every gun you have becomes your own", {"_0x6B17F62D4AAF7658"}, Hold::None, [](Ctx&, Feature&) {});
+        Toggle(C::Weapons, "weapon.ownguns", "Keep guns you find: they become your own (not guns from this menu)", {"_0x6B17F62D4AAF7658"}, Hold::None, [](Ctx&, Feature&) {});
+        Action(C::Weapons, "weapon.ownthis", "Make the gun in my hand my own (saved as yours)", {"_0x6B17F62D4AAF7658"}, [this](Ctx& c, Feature&) {
+            if (!Valid(c.ped)) { WswSay("NO PED", 2000); return; }
+            OgMine();
+        });
         Toggle(C::Weapons, "weapon.carryall", "Carry unlimited guns (no one-per-slot limit)", {}, Hold::Interval, [this](Ctx& c, Feature& f) {
             const int rc = vicat::VpWeaponSlotLimit(shvi::entity_ptr(c.ped), false);
             (void)f;
             if (rc > 0) Log("trainer: weapon slot limit back on (lifted, it blocks every give and swap)");
         }).on = true;
+        if (!Find("my.keepweapons")) Toggle(C::Weapons, "my.keepweapons", "Keep weapons when changing character", {"HAS_PED_GOT_WEAPON"}, Hold::None, [](Ctx&, Feature&) {}).on = true;
         Toggle(C::Weapons, "weapon.wheelswap", "Swap guns on the weapon wheel (hold Tab / LB)", {}, Hold::None, [](Ctx&, Feature&) {});
 #endif
         Toggle(C::Player, "player.fastrun", "Hold move rate", {"SET_PED_MOVE_RATE_OVERRIDE"}, Hold::Frame,
@@ -11494,7 +11617,7 @@ private:
                    if (f.on && r) A::SET_PED_MOVE_RATE_OVERRIDE(c.ped, r->f);
                });
         Toggle(C::Player, "player.freeze", "Freeze position", {"FREEZE_ENTITY_POSITION"}, Hold::None,
-               [](Ctx& c, Feature& f) { A::FREEZE_ENTITY_POSITION(c.ped, f.on); });
+               [](Ctx& c, Feature& f) { FrzSet(c.ped, f.on); });
         Toggle(C::Player, "player.nogravity", "No gravity", {"SET_PED_GRAVITY"}, Hold::Interval,
                [](Ctx& c, Feature& f) { A::SET_PED_GRAVITY(c.ped, !f.on); });
         Toggle(C::Player, "player.nocollision", "No collision", {"SET_ENTITY_COLLISION"}, Hold::Interval,
@@ -11976,27 +12099,8 @@ private:
                 A::TASK_HANDS_UP(t, 20000, c.ped, -1, 0);
                 A::SET_ENTITY_VELOCITY(t, V(d.x * 4.0f, d.y * 4.0f, -3.0f));
             });
-            Toggle(C::Vehicle, "mny.vehguns", "Car guns (fire or E: blast 24 m ahead)", {"GET_ENTITY_COORDS", "GET_ENTITY_FORWARD_VECTOR"}, Hold::Frame, [this](Ctx& c, Feature& f) {
-                static bool prev = false;
-                const mny::Pad pad = mny::ReadPad();
-                const bool fire = f.on && c.inVehicle && (mny::FireHeld(pad) || mny::Key('E') || (pad.buttons & mny::kPadL3));
-                const bool edge = fire && !prev;
-                prev = fire;
-                if (!edge) return;
-                const Vec3 p = A::GET_ENTITY_COORDS(c.veh, true), fw = A::GET_ENTITY_FORWARD_VECTOR(c.veh);
-                const float L = std::max(0.001f, std::sqrt(fw.x * fw.x + fw.y * fw.y));
-                fxBooms_.push_back({GetTickCount64(), V(p.x + fw.x / L * 24.0f, p.y + fw.y / L * 24.0f, p.z + 0.5f), 1, 1.0f, 0.3f});
-            });
-            Toggle(C::Vehicle, "mny.carjump", "Car jump (Space or RB)", {"GET_ENTITY_FORWARD_VECTOR", "SET_ENTITY_VELOCITY"}, Hold::Frame, [](Ctx& c, Feature& f) {
-                static bool prev = false;
-                const bool k = f.on && c.inVehicle && (mny::Key(VK_SPACE) || (mny::ReadPad().buttons & mny::kPadRB));
-                const bool edge = k && !prev;
-                prev = k;
-                if (!edge) return;
-                const Vec3 fw = A::GET_ENTITY_FORWARD_VECTOR(c.veh);
-                const float L = std::max(0.001f, std::sqrt(fw.x * fw.x + fw.y * fw.y));
-                A::SET_ENTITY_VELOCITY(c.veh, V(fw.x / L * 8.0f, fw.y / L * 8.0f, 11.0f));
-            });
+            Toggle(C::Vehicle, "mny.carjump", "Car jump (tap the handbrake)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
+            Float(C::Vehicle, "veh.jumppower", "Car jump height", {}, 8.0f, 3.0f, 25.0f, 1.0f, [](Ctx&, Feature&) {});
             Toggle(C::Vehicle, "veh.driveonwater", "Drive on water", {"GET_WATER_HEIGHT_NO_WAVES", "SET_ENTITY_VELOCITY", "GET_ENTITY_FORWARD_VECTOR", "IS_THIS_MODEL_A_BOAT"}, Hold::Frame, [](Ctx& c, Feature& f) {
                 if (!f.on || !c.inVehicle || !Valid(c.veh)) return;
                 if (A::IS_THIS_MODEL_A_BOAT(A::GET_ENTITY_MODEL(c.veh))) return;
@@ -12012,34 +12116,11 @@ private:
                 else
                     A::SET_ENTITY_VELOCITY(c.veh, V(0.0f, 0.0f, 0.15f));
             });
-            Toggle(C::Vehicle, "mny.superbrake", "Super brake (X, or LT + A: stop dead)", {"SET_ENTITY_VELOCITY"}, Hold::Frame, [](Ctx& c, Feature& f) {
-                if (!f.on || !c.inVehicle) return;
-                const mny::Pad pad = mny::ReadPad();
-                if (mny::Key('X') || (pad.lt > 200 && (pad.buttons & mny::kPadA))) A::SET_ENTITY_VELOCITY(c.veh, V(0, 0, -0.35f));
-            });
-            Toggle(C::Vehicle, "mny.hornboost", "Horn boost (E or L3: rocket forward)", {"GET_ENTITY_FORWARD_VECTOR", "SET_ENTITY_VELOCITY"}, Hold::Frame, [](Ctx& c, Feature& f) {
-                if (!f.on || !c.inVehicle || !(mny::Key('E') || (mny::ReadPad().buttons & mny::kPadL3))) return;
-                const Vec3 fw = A::GET_ENTITY_FORWARD_VECTOR(c.veh);
-                const float L = std::sqrt(fw.x * fw.x + fw.y * fw.y);
-                if (L < 0.1f) return;
-                const float nz = std::clamp(fw.z, -0.35f, 0.35f);
-                const auto v = mny::Ptr(c.veh);
-                float p[3];
-                if (mny::EntPos(v, p)) { p[0] += fw.x / L * 0.9f; p[1] += fw.y / L * 0.9f; p[2] += nz * 0.9f; mny::EntPosSet(v, p); }
-                A::SET_ENTITY_VELOCITY(c.veh, V(fw.x / L * 55.0f, fw.y / L * 55.0f, nz * 25.0f));
-            });
-            Toggle(C::Vehicle, "mny.sticky", "Sticky tyres (hold the road while accelerating)", {}, Hold::Frame, [](Ctx& c, Feature& f) {
-                if (!f.on || !c.inVehicle || !(mny::Key('W') || mny::ReadPad().rt > 200)) return;
-                const auto v = mny::Ptr(c.veh);
-                float p[3];
-                if (mny::EntPos(v, p)) { p[2] -= 0.015f; mny::EntPosSet(v, p); }
-            });
-            Toggle(C::Vehicle, "mny.downforce", "Super downforce (drive on walls and ceilings)", {}, Hold::Frame, [](Ctx& c, Feature& f) {
-                if (!f.on || !c.inVehicle || !(mny::Key('W') || mny::ReadPad().rt > 200)) return;
-                const auto v = mny::Ptr(c.veh);
-                float p[3], up[3];
-                if (mny::EntPos(v, p) && mny::EntUp(v, up)) { for (int i = 0; i < 3; ++i) p[i] -= up[i] * 0.045f; mny::EntPosSet(v, p); }
-            });
+            Toggle(C::Vehicle, "mny.superbrake", "Super brake (your brake pedal stops the car at once)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
+            Toggle(C::Vehicle, "mny.hornboost", "Horn boost (faster while the horn sounds)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
+            Float(C::Vehicle, "veh.hornpower", "Horn boost strength", {}, 35.0f, 5.0f, 120.0f, 5.0f, [](Ctx&, Feature&) {});
+            Toggle(C::Vehicle, "mny.sticky", "Sticky tyres (hold the road while accelerating)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
+            Toggle(C::Vehicle, "mny.downforce", "Super downforce (drive on walls and ceilings)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
             auto runInput = [](const mny::Pad& pad) { return (mny::Key('W') || pad.ly > 8000) && (mny::Key(VK_SHIFT) || (pad.buttons & mny::kPadA)); };
             Toggle(C::Player, "mny.superrun", "Super run (sprint)", {"SET_PED_MOVE_RATE_OVERRIDE", "APPLY_FORCE_TO_ENTITY", "GET_ENTITY_SPEED"}, Hold::Frame, [this, runInput](Ctx& c, Feature& f) {
                 const unsigned long long now = GetTickCount64();
@@ -12225,15 +12306,7 @@ private:
                 for (const Ref& v : Nearby(c, SHVI_ENTITY_VEHICLE, 75.0f, true))
                     if (!c.inVehicle || v.lo != c.veh.lo || v.hi != c.veh.hi) A::SET_ENTITY_VELOCITY(v, V(0, 0, 3.8f));
             });
-            Toggle(C::Vehicle, "mny.jumparound", "Bouncy car (your car hops by itself)", {"SET_ENTITY_VELOCITY"}, Hold::Frame, [](Ctx& c, Feature& f) {
-                static std::uint64_t next = 0;
-                if (!f.on || !c.inVehicle || GetTickCount64() < next) return;
-                next = GetTickCount64() + 500;
-                const auto v = mny::Ptr(c.veh);
-                float p[3];
-                if (mny::EntPos(v, p)) { p[2] += 0.45f; mny::EntPosSet(v, p); }
-                A::SET_ENTITY_VELOCITY(c.veh, V(0, 0, 5.5f));
-            });
+            Toggle(C::Vehicle, "mny.jumparound", "Bouncy car (your car hops by itself)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
         }
 #endif
         Action(C::Player, "player.launch", "Launch upwards", {"SET_ENTITY_VELOCITY"},
@@ -12273,6 +12346,23 @@ private:
                        static int was = -1;
                        const int now = f.on ? 1 : 0;
                        if (now != was && wardhook::noCombatTag) { was = now; Log(std::string("trainer: weapons anywhere: ") + wardhook::noCombatTag(f.on)); }
+                   }
+                   if (wardhook::zoneNow) {
+                       static unsigned long long next = 0, since = 0;
+                       static int zone = 0, said = 0;
+                       const unsigned long long t = GetTickCount64();
+                       if (t >= next) {
+                           next = t + 250, zone = wardhook::zoneNow();
+                           const bool out = !f.on && (zone & 5) && !c.inVehicle && Valid(c.ped) && HoldingGun();
+                           if (!out) since = 0;
+                           else if (!since) since = t;
+                           else if (t - since > 1200) {
+                               since = 0;
+                               const bool mission = OwMission();
+                               if (!mission) A::SET_CURRENT_PED_WEAPON(c.ped, 0x5595784Fu, false, 0, false, false, 0);
+                               if (said++ < 40) Log("trainer: weapons anywhere is off: a gun out in a safe area (" + std::to_string(zone) + ")" + (mission ? ", a mission: left alone" : ", put away"));
+                           }
+                       }
                    }
                    if (!f.on) return;
                    if (ivOn_) {
@@ -12418,17 +12508,22 @@ private:
                    }
                    (void)c;
                });
-        Toggle(C::Player, "player.safecars", "Allow stealing cars near safehouses (unlocks cars within 15 m)", {"ENABLE_CONTROL_ACTION", "SET_VEHICLE_DOORS_LOCKED"}, Hold::Frame,
+        Toggle(C::Player, "player.safecars", "Allow stealing cars near safehouses", {"ENABLE_CONTROL_ACTION"}, Hold::Frame,
                [this](Ctx& c, Feature& f) {
                    if (!f.on) return;
                    static const std::uint32_t kEnter = HashName32("INPUT_ENTER"), kJack = HashName32("INPUT_VEH_EXIT");
                    A::ENABLE_CONTROL_ACTION(0, kEnter, true); A::ENABLE_CONTROL_ACTION(2, kEnter, true);
                    A::ENABLE_CONTROL_ACTION(0, kJack, true);
-                   if (c.inVehicle) return;
-                   static unsigned long long next = 0;
-                   if (GetTickCount64() < next) return;
-                   next = GetTickCount64() + 500;
-                   for (const Ref& v : Nearby(c, SHVI_ENTITY_VEHICLE, 15.0f, true)) A::SET_VEHICLE_DOORS_LOCKED(v, 1);
+                   if (c.inVehicle || !wardhook::zoneNow) return;
+                   static unsigned long long next = 0, until = 0;
+                   static int said = 0;
+                   const unsigned long long t = GetTickCount64();
+                   if (t < next) return;
+                   next = t + 500;
+                   const int z = wardhook::zoneNow() & 3;
+                   if (z) { if (t >= until && said++ < 40) Log("trainer: stealing cars: in a safe area (" + std::to_string(z) + "), cars near you open"); until = t + 4000; }
+                   if (t >= until) return;
+                   for (const Ref& v : Nearby(c, SHVI_ENTITY_VEHICLE, 15.0f, true)) if (Valid(v)) A::SET_VEHICLE_DOORS_LOCKED(v, 1);
                });
         Action(C::Player, "player.become", "BECOME the ped selected in SPAWN (experimental, save first)", {"PLAYER_PED_ID"},
                [this](Ctx& c, Feature&) {
@@ -12775,7 +12870,7 @@ private:
                 if ((cls == 2 || cls == 3) && A::HAS_PED_GOT_WEAPON(ctx_.ped, p.give, 0, false)) { ++ok; continue; }
                 int rc = cls == 2 || cls == 3 ? vicat::GiveWeaponFit(base, p.give, 9999, 3) : vicat::GiveWeaponV2(base, p.give, 9999);
                 if (rc != 1) rc = vicat::GiveWeaponInner(base, p.give);
-                if (rc == 1) ++ok;
+                if (rc == 1) { ++ok; if (cls == 2 || cls == 3) OgLend(p.give); }
                 if (p.rareItem) { if (vicat::GiveItem(base, p.rareItem, 1) != 1) vicat::GiveWeaponFit(base, p.rareItem, 9999, 3); }
             }
             (void)c;
@@ -12842,12 +12937,26 @@ private:
                    A::SET_VEHICLE_BODY_HEALTH(car, 1.0f);
                    A::SET_VEHICLE_PETROL_TANK_HEALTH(car, 1.0f);
                });
+        Action(C::Vehicle, "veh.repairkeep", "Repair (keep deformation)", {"SET_VEHICLE_ENGINE_HEALTH", "SET_VEHICLE_BODY_HEALTH", "SET_VEHICLE_PETROL_TANK_HEALTH"},
+               [this](Ctx& c, Feature&) {
+                   const Ref car = c.inVehicle ? c.veh : exists_("GET_PLAYERS_LAST_VEHICLE") ? static_cast<Ref>(A::GET_PLAYERS_LAST_VEHICLE()) : Ref{};
+                   if (!Valid(car) || !A::DOES_ENTITY_EXIST(car)) { WswSay("NO VEHICLE TO REPAIR", 3000); return; }
+                   if (exists_("STOP_ENTITY_FIRE")) A::STOP_ENTITY_FIRE(car, false, true);
+                   A::SET_VEHICLE_ENGINE_HEALTH(car, 1.0f);
+                   A::SET_VEHICLE_BODY_HEALTH(car, 1.0f);
+                   A::SET_VEHICLE_PETROL_TANK_HEALTH(car, 1.0f);
+                   if (exists_("SET_VEHICLE_UNDRIVEABLE")) A::SET_VEHICLE_UNDRIVEABLE(car, false);
+               });
         Action(C::Vehicle, "veh.clean", "Wash", {"SKIP_TIME_IN_PLAYBACK_RECORDED_VEHICLE"}, [](Ctx& c, Feature&) {
             if (c.inVehicle) A::SKIP_TIME_IN_PLAYBACK_RECORDED_VEHICLE(c.veh, 0.0f);
         });
         Toggle(C::Vehicle, "mech.any", "Any mechanic takes any vehicle", {}, Hold::None, [](Ctx&, Feature& f) {
             mechhook::on.store(f.on);
             if (!f.on && mechhook::off) mechhook::off();
+        }).guess = true;
+        Toggle(C::Vehicle, "mech.pns", "Pay 'n' Spray takes any vehicle", {}, Hold::None, [](Ctx&, Feature& f) {
+            const bool was = mechhook::pns.exchange(f.on);
+            if (!f.on && was && mechhook::pnsOff) mechhook::pnsOff();
         }).guess = true;
         Toggle(C::Vehicle, "mech.allparts", "Every mechanic sells every part (exclusive parts too)", {}, Hold::None, [this](Ctx&, Feature& f) {
             const bool slot = vicat::PatchSlotShopMask(f.on);
@@ -12887,8 +12996,9 @@ private:
         Action(C::Vehicle, "mech.open", "Open Mechanic Menu", {}, [this](Ctx& c, Feature&) {
             if (!c.inVehicle) { flash_ = "MECHANIC: SIT IN A VEHICLE", flashUntil_ = GetTickCount64() + 4000; return; }
             if (mechScan_ && mechScan_->load() < 0) return;
-            if (Feature* ap = Find("mech.allparts"); ap && !ap->on) { ap->on = true; ap->run(c, *ap); }
-            if (Feature* op = Find("mech.offparts"); op && !op->on) { op->on = true; op->run(c, *op); }
+            MechMine(true);
+            if (Feature* ap = Find("mech.allparts"); ap && !ap->on) { ap->on = true, mechParts_[0] = true; ap->run(c, *ap); }
+            if (Feature* op = Find("mech.offparts"); op && !op->on) { op->on = true, mechParts_[1] = true; op->run(c, *op); }
             mechTry_ = true;
             if (!mechTripPhase_) mechTimeAt_ = GetTickCount64(), mechRestarts_ = 0, mechRestartAt_ = 0, mechBayForce_ = false;
             if (Feature* f = Find("mech.find")) f->run(c, *f);
@@ -13047,8 +13157,10 @@ private:
         Action(C::Vehicle, "veh.shuffleseat", "Shuffle to next seat", {"TASK_SHUFFLE_TO_NEXT_VEHICLE_SEAT"}, [this](Ctx& c, Feature&) {
             if (c.inVehicle && exists_("TASK_SHUFFLE_TO_NEXT_VEHICLE_SEAT")) A::TASK_SHUFFLE_TO_NEXT_VEHICLE_SEAT(c.ped, c.veh, 0);
         });
-        Action(C::Vehicle, "veh.refuel", "Refuel (fill the tank)", {"_0x27AF2B2CB362AC7B"}, [this](Ctx& c, Feature&) {
-            if (c.inVehicle && exists_("_0x27AF2B2CB362AC7B")) RawNative("_0x27AF2B2CB362AC7B", {c.veh.lo, c.veh.hi, static_cast<std::uint64_t>(shvi_f2u(1.0f))});
+        Action(C::Vehicle, "veh.refuel", "Refuel", {"_0x27AF2B2CB362AC7B"}, [this](Ctx& c, Feature&) {
+            const Ref car = c.inVehicle ? c.veh : exists_("GET_PLAYERS_LAST_VEHICLE") ? static_cast<Ref>(A::GET_PLAYERS_LAST_VEHICLE()) : Ref{};
+            if (!Valid(car) || !A::DOES_ENTITY_EXIST(car)) { WswSay("NO VEHICLE TO REFUEL", 3000); return; }
+            RawNative("_0x27AF2B2CB362AC7B", {car.lo, car.hi, static_cast<std::uint64_t>(shvi_f2u(1.0f))});
         });
         Toggle(C::Vehicle, "veh.inffuel", "Infinite fuel", {"_0x27AF2B2CB362AC7B"}, Hold::Interval, [this](Ctx& c, Feature& f) {
             if (f.on && c.inVehicle && exists_("_0x27AF2B2CB362AC7B")) RawNative("_0x27AF2B2CB362AC7B", {c.veh.lo, c.veh.hi, static_cast<std::uint64_t>(shvi_f2u(1.0f))});
@@ -13059,17 +13171,21 @@ private:
         Toggle(C::Vehicle, "veh.ghost", "No contact (pass through cars)", {"_0x26DDBE5C164B6E62"}, Hold::Interval, [this](Ctx& c, Feature& f) {
             if (c.inVehicle && exists_("_0x26DDBE5C164B6E62")) RawNative("_0x26DDBE5C164B6E62", {c.veh.lo, c.veh.hi, f.on ? 1ull : 0ull});
         });
-        Float(C::Vehicle, "veh.boostspeed", "Boost speed (m/s)", {}, 40.0f, 5.0f, 150.0f, 5.0f, [](Ctx&, Feature&) {});
+        Float(C::Vehicle, "veh.boostkmh", "Boost button speed (km/h)", {}, 150.0f, 20.0f, 500.0f, 10.0f, [](Ctx&, Feature&) {});
+        Float(C::Vehicle, "veh.nitropower", "Nitro strength", {}, 22.0f, 5.0f, 100.0f, 5.0f, [](Ctx&, Feature&) {});
         Float(C::Vehicle, "veh.accel", "Acceleration (x the car's own)", {"SET_ENTITY_VELOCITY"}, 1.0f, 1.0f, 6.0f, 0.5f, [](Ctx&, Feature&) {});
         Float(C::Vehicle, "veh.brakes", "Brakes (x the car's own)", {"SET_ENTITY_VELOCITY"}, 1.0f, 1.0f, 5.0f, 0.5f, [](Ctx&, Feature&) {});
         Toggle(C::Vehicle, "veh.grip", "Super grip (no sliding, a little downforce)", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
         Toggle(C::Vehicle, "veh.nitro", "Nitro: hold Left Shift or the horn", {"SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
         Toggle(C::Vehicle, "veh.autoflip", "Auto flip back onto the wheels", {"IS_ENTITY_UPSIDEDOWN", "SET_VEHICLE_ON_GROUND_PROPERLY"}, Hold::None, [](Ctx&, Feature&) {});
         Toggle(C::Vehicle, "veh.nolimit", "No top speed limit", {"SET_VEHICLE_MAX_SPEED"}, Hold::None, [](Ctx&, Feature&) {});
-        Action(C::Vehicle, "veh.boost", "Boost", {"SET_VEHICLE_FORWARD_SPEED"}, [this](Ctx& c, Feature&) {
-            Feature* s = Find("veh.boostspeed");
-            if (c.inVehicle) A::SET_VEHICLE_FORWARD_SPEED(c.veh, s ? s->f : 40.0f, false);
+        Action(C::Vehicle, "veh.boost", "Boost now", {"SET_VEHICLE_FORWARD_SPEED"}, [this](Ctx& c, Feature&) {
+            Feature* s = Find("veh.boostkmh");
+            if (c.inVehicle) A::SET_VEHICLE_FORWARD_SPEED(c.veh, std::max((s ? s->f : 150.0f) / 3.6f, A::GET_ENTITY_SPEED(c.veh) + 10.0f), false);
         });
+        static constexpr struct { const char *id, *name; int btn; } kDvGuns[] = {{"veh.gun1", "Army cannon on the roof", 1}, {"veh.gun2", "Machine gun turret", 2}, {"veh.gun3", "Rocket turret", 3}, {"veh.gun4", "Side machine guns", 4},
+            {"veh.gun5", "Side rocket pods", 5}, {"veh.gun6", "Flamethrower", 6}, {"veh.gun7", "Mine dropper", 7}, {"veh.gun8", "Take off all car guns", 8}};
+        for (const auto& g : kDvGuns) Action(C::Vehicle, g.id, g.name, {"DOES_ENTITY_EXIST"}, [this, b = g.btn](Ctx&, Feature&) { DvGun(b); });
         Action(C::Vehicle, "veh.stop", "Stop dead", {"SET_VEHICLE_FORWARD_SPEED"}, [](Ctx& c, Feature&) {
             if (c.inVehicle) A::SET_VEHICLE_FORWARD_SPEED(c.veh, 0.0f, false);
         });
@@ -13129,11 +13245,7 @@ private:
             A::SET_VEHICLE_ENGINE_HEALTH(c.veh, 0.25f);
             A::SET_VEHICLE_PETROL_TANK_HEALTH(c.veh, 0.3f);
         });
-        Action(C::Vehicle, "veh.delete", "Delete", {"DELETE_VEHICLE"}, [](Ctx& c, Feature&) {
-            if (!c.inVehicle) return;
-            Ref v = c.veh;
-            A::DELETE_VEHICLE(shvi_p2u(&v));
-        }).guess = true;
+        Action(C::Vehicle, "veh.delete", "Delete", {"DELETE_VEHICLE"}, [this](Ctx& c, Feature&) { if (c.inVehicle) DelCar(c.veh); });
 
         Toggle(C::Vehicle, "veh.spawninside", "Spawn inside the vehicle", {"SET_PED_INTO_VEHICLE"}, Hold::None, [](Ctx&, Feature&) {}).on = true;
         Toggle(C::Vehicle, "veh.spawnclean", "Spawn without a tracker", {"DOES_ENTITY_EXIST"}, Hold::None, [](Ctx&, Feature&) {}).on = true;
@@ -13218,9 +13330,9 @@ private:
               [](Ctx& c, Feature& f) {
                   if (c.inVehicle) A::SET_VEHICLE_CHEAT_POWER_INCREASE(c.veh, f.f);
               });
-        Float(C::Vehicle, "veh.maxspeed", "Top speed limit (m/s)", {"SET_VEHICLE_MAX_SPEED"}, 80.0f, 5.0f, 300.0f, 5.0f,
+        Float(C::Vehicle, "veh.maxkmh", "Top speed limit (km/h)", {"SET_VEHICLE_MAX_SPEED"}, 300.0f, 20.0f, 1000.0f, 10.0f,
               [](Ctx& c, Feature& f) {
-                  if (c.inVehicle) A::SET_VEHICLE_MAX_SPEED(c.veh, f.f);
+                  if (c.inVehicle) A::SET_VEHICLE_MAX_SPEED(c.veh, f.f / 3.6f);
               });
         Float(C::Vehicle, "veh.steerbias", "Steering bias", {"SET_VEHICLE_STEER_BIAS"}, 0.0f, -1.0f, 1.0f, 0.1f,
               [](Ctx& c, Feature& f) {
@@ -13256,6 +13368,7 @@ private:
             Log(rc == 1 ? "trainer: give cash: queued" : rc == 0 ? "trainer: give cash: the game refused it" : "trainer: give cash: a check failed, nothing called");
 #endif
         });
+        Action(C::Player, "player.givebuck", "Add to Buck Me: amount above", {}, [this](Ctx&, Feature&) { BuckAdd(Find("player.cashamount")->i); });
         Action(C::Story, "player.savenow", "Save game now", {}, [this](Ctx&, Feature&) {
             std::uint64_t h = shvi::sdk::EngineHash("DO_AUTOSAVE");
             if (!shvi::native_exists(h)) h = shvi::sdk::EngineHash("_0xC558FB942845F764");
@@ -13546,7 +13659,6 @@ private:
             std::snprintf(b, sizeof(b), "%zu SAVED LOCATIONS", leo10Locs_.size());
             flash_ = b, flashUntil_ = GetTickCount64() + 2500;
         });
-        Toggle(C::Weapons, "my.keepweapons", "Keep weapons when changing character", {"HAS_PED_GOT_WEAPON"}, Hold::None, [](Ctx&, Feature&) {}).on = true;
         Toggle(C::Weapons, "leo11.grav", "Gravity gun (aim picks up a car, shoot launches it)", {"GET_GAMEPLAY_CAM_COORD", "GET_GAMEPLAY_CAM_ROT", "SET_ENTITY_VELOCITY"},
                Hold::Frame, [this](Ctx& c, Feature& f) { Leo11Grav(c, f); }).guess = true;
         Toggle(C::Weapons, "weapon.telekinesis", "Telekinesis (unarmed: aim lifts a person, attack pops their head)", {"SET_IK_TARGET", "EXPLODE_PED_HEAD", "SET_ENTITY_VELOCITY"}, Hold::None, [](Ctx&, Feature&) {});
@@ -14207,7 +14319,7 @@ private:
         Float(C::Spawn, "obj.height", "Height (m)", {}, 0.0f, -5.0f, 20.0f, 0.1f, [](Ctx&, Feature&) {});
         Float(C::Spawn, "obj.turn", "Turn (degrees)", {"SET_ENTITY_HEADING"}, 0.0f, 0.0f, 360.0f, 5.0f, [this](Ctx& c, Feature& f) { if (ObjPick(c)) A::SET_ENTITY_HEADING(grab_, f.f / kRadToDeg); }).guess = true;
         Action(C::Spawn, "obj.ground", "Put it on the ground", {"PLACE_OBJECT_ON_GROUND_PROPERLY"}, [this](Ctx& c, Feature&) { if (ObjPick(c)) A::PLACE_OBJECT_ON_GROUND_PROPERLY(grab_, true, true); }).guess = true;
-        Toggle(C::Spawn, "obj.freeze", "Freeze it in place", {"FREEZE_ENTITY_POSITION"}, Hold::None, [this](Ctx& c, Feature& f) { if (ObjPick(c)) A::FREEZE_ENTITY_POSITION(grab_, f.on); }).guess = true;
+        Toggle(C::Spawn, "obj.freeze", "Freeze it in place", {"FREEZE_ENTITY_POSITION"}, Hold::None, [this](Ctx& c, Feature& f) { if (ObjPick(c)) FrzSet(grab_, f.on); }).guess = true;
         Toggle(C::Spawn, "obj.solid", "Walk through it", {"SET_ENTITY_COLLISION"}, Hold::None, [this](Ctx& c, Feature& f) { if (ObjPick(c)) A::SET_ENTITY_COLLISION(grab_, !f.on, true, false); }).guess = true;
         Int(C::Spawn, "obj.alpha", "See-through (255 = solid)", {"SET_ENTITY_ALPHA"}, 255, 0, 255, 15, [this](Ctx& c, Feature& f) { if (ObjPick(c)) A::SET_ENTITY_ALPHA(grab_, f.i, false); }).guess = true;
         { Feature& sf = Action(C::Spawn, "obj.copy", "Copy it", {"GET_ENTITY_MODEL"}, [this](Ctx& c, Feature&) { if (ObjPick(c) && !SpawnTooSoon()) SpawnObject(c, ModelOf(grab_)); }); sf.scriptCall = true; sf.guess = true; }
@@ -14699,10 +14811,8 @@ private:
         Float(C::Misc, "misc.camshake", "Camera shake", {"SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE"}, 0.0f, 0.0f, 5.0f, 0.25f,
               [](Ctx&, Feature& f) { A::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(f.f); });
         Action(C::Misc, "menu.pics", "Take pictures of the menu", {}, [this](Ctx&, Feature&) {
-#ifndef SHVI_VO_ONLY
             std::string d = SvRoot();
             if (d.size() > 6) d.resize(d.size() - 6), wardhook::menuPicsDir = d + "pictures\\";
-#endif
             wardhook::menuPics = true;
         });
         Action(C::Misc, "misc.stopshake", "Stop camera shake", {"STOP_GAMEPLAY_CAM_SHAKING"},
@@ -16819,7 +16929,23 @@ static const char* DismemberSet(bool on) {
         mechBayOn_ = true, mechBayUntil_ = now + 40000;
         Log("trainer: mechanic here: the shop is far away, loading the map round it; your car is held still");
     }
+    bool mechParts_[2] = {};
+    std::uint64_t mechMineTo_ = 0;
+    void MechMine(bool on) {
+        mechMineTo_ = GetTickCount64() + 6000;
+        if (wardhook::mechMine.exchange(on) != on) Log(on ? "trainer: mechanic: yours, with everything in it" : "trainer: mechanic: closed, every shop is the game's own again");
+        if (wardhook::mechTree) wardhook::mechTree(on);
+    }
+    void MechMineTick(std::uint64_t now) {
+        if (!wardhook::mechMine.load()) return;
+        if (mechTry_ || mechTripPhase_ || mechUntil_ || mechRetryAt_ || mechRestartAt_ || mechAgainAt_ || mechBayOn_ || wardhook::mechHoldSince.load() || wardhook::menuUp.load() || (mechScan_ && mechScan_->load() < 0)) mechMineTo_ = now + 4000;
+        if (now < mechMineTo_) return;
+        MechMine(false);
+        static constexpr const char* kIds[2] = {"mech.allparts", "mech.offparts"};
+        for (int i = 0; i < 2; ++i) if (std::exchange(mechParts_[i], false)) if (Feature* f = Find(kIds[i]); f && f->on) { f->on = false; f->run(ctx_, *f); flash_.clear(), flashUntil_ = 0; }
+    }
     void MechBayTick(std::uint64_t now) {
+        MechMineTick(now);
         if (mechBayOn_) {
             const bool got = wardhook::mechHoldSince.load() != 0, over = !mechTripPhase_ && !mechRestartAt_;
             if (got || over || now > mechBayUntil_) {
@@ -16924,8 +17050,14 @@ static const char* DismemberSet(bool on) {
                 if (first) wardhook::wheelF[i].store(a[i]), wardhook::wheelR[i].store(b[i]);
             }
             if (first) wardhook::wheelRad.store(MechWheelHeight(f));
+            if (first) {
+                Vec3 mn{}, mx{};
+                ModelDims(ModelOf(mechHeldVeh_), &mn, &mx);
+                wardhook::carBack.store(-mn.y > 0.5f && -mn.y < 15.0f ? -mn.y : 0.0f);
+            }
             if (first) wardhook::wheelsGot.store(1), Log("trainer: mechanic rear camera: wheels found now");
             if (wardhook::wheelFollow) wardhook::wheelFollow(now);
+            if (wardhook::plateFollow) wardhook::plateFollow(now);
         }
     }
     float lampLook_ = -1.0f, lampNeed_ = 0.0f, lampNow_ = 0.0f, lampPower_ = 40.0f, lampLen_ = 2.4f, lampWide_ = 1.0f, lampTop_ = 1.5f;
@@ -18180,8 +18312,81 @@ static const char* DismemberSet(bool on) {
     }
     unsigned long long bankAt_ = 0, bankClean_ = 0;
     int bankTries_ = 0, bankGone_ = 0;
+    unsigned long long buckAt_ = 0;
+    long long buckWas_ = 0, buckAsked_ = 0;
+    struct BuckPart { unsigned char guid[16]; unsigned slot; long long has, most; };
+    bool BuckRead(std::vector<BuckPart>& out, unsigned& invId, long long& total) {
+        out.clear(), total = 0;
+        unsigned long long size = 0, ped = 0, comp = 0, inner = 0;
+        unsigned char* base = vicat::TitleBase(&size);
+        static constexpr unsigned char kInvGet[8] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0, 0};
+        if (!base || std::memcmp(base + 0x050AB0D0u, kInvGet, 8)) return false;
+        unsigned id = 0;
+        if (!vicat::QuietRead(&ped, reinterpret_cast<unsigned long long>(base) + 0x0AB56E38u, 8) || !ped || !vicat::QuietRead(&id, ped + 0x9C, 4)) return false;
+        BankInv(base, id, comp);
+        if (!comp || !vicat::QuietRead(&inner, comp + 0x10, 8) || !inner || !vicat::QuietRead(&invId, comp + 8, 4) || (invId != 0xC0000002u && invId != 0xC0000003u)) return false;
+        std::vector<BankItem> v;
+        v.reserve(2048);
+        if (!BankRead(inner, v) || v.size() < 50) return false;
+        static constexpr struct { unsigned slot; long long most; } kPlace[] = {{0x5A709045u, 5000}, {0x006854CFu, 15000}, {0x81CC2559u, 85000}, {0x9E5F7B71u, 400000}, {0x33AFF5CFu, 1500000}};
+        const BankItem* acc = nullptr;
+        int accs = 0;
+        for (const auto& a : v) if (a.hash == 0x33D93B8Cu) for (const auto& p : v) if (p.at == a.parent && p.hash == 0x48C58E62u) acc = &a, ++accs;
+        if (accs != 1) return false;
+        for (const auto& t : v) {
+            if (t.parent != acc->at) continue;
+            BuckPart b{};
+            std::memcpy(b.guid, t.guid, 16);
+            for (const auto& m : v) if (m.parent == t.at && m.hash == 0x7C407083u && vicat::QuietRead(&b.slot, m.at + 0x40, 4)) { b.has = m.qty; break; }
+            if (!b.slot && t.hash == 0x26457C8Eu) b.slot = 0x006854CFu;
+            for (const auto& k : kPlace) if (k.slot == b.slot) b.most = k.most;
+            total += b.has;
+            if (b.most) out.push_back(b);
+        }
+        return true;
+    }
+    static std::string BuckMoney(long long n) {
+        std::string s = std::to_string(n);
+        for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) s.insert(static_cast<std::size_t>(i), ",");
+        return "$" + s;
+    }
+    void BuckAdd(long long want) {
+        std::vector<BuckPart> parts;
+        unsigned inv = 0;
+        long long total = 0, most = 0, done = 0;
+        if (want <= 0) return;
+        if (!BuckRead(parts, inv, total)) { WswSay("NO BUCK ME ACCOUNT FOUND", 3500); Log("trainer: BuckMe: no single checking account found, nothing added"); return; }
+        if (parts.empty()) { WswSay("PUT $1 ON BUCK ME AT AN ATM FIRST, THEN PRESS THIS AGAIN", 5000); Log("trainer: BuckMe: the account is empty and its place is not known"); return; }
+        unsigned long long size = 0;
+        unsigned char* base = vicat::TitleBase(&size);
+        for (const auto& p : parts) {
+            most += p.most;
+            const long long n = std::min(want - done, p.most - p.has);
+            if (n <= 0) continue;
+            unsigned long long parent[2];
+            std::memcpy(parent, p.guid, 16);
+            const int r = vicat::InvAddAt(base, static_cast<int>(inv), 0x7C407083u, parent, p.slot, static_cast<int>(n));
+            char b[150]; std::snprintf(b, sizeof(b), "trainer: BuckMe: %lld into place %08X (%lld of %lld): %s", n, p.slot, p.has, p.most, r == 0 ? "asked" : r == 1 ? "REFUSED" : "not possible"); Log(b);
+            if (r == 0) done += n;
+        }
+        if (!done) { WswSay(total >= most ? "BUCK ME IS FULL: " + BuckMoney(most) + " IS THE MOST IT HOLDS NOW" : "THE GAME DID NOT TAKE IT", 4500); return; }
+        buckWas_ = total, buckAsked_ = done, buckAt_ = GetTickCount64() + 1200;
+    }
+    void BuckTick(unsigned long long now) {
+        if (!buckAt_ || now < buckAt_) return;
+        buckAt_ = 0;
+        std::vector<BuckPart> parts;
+        unsigned inv = 0;
+        long long total = 0, most = 0;
+        if (!BuckRead(parts, inv, total)) return;
+        for (const auto& p : parts) most += p.most;
+        Log("trainer: BuckMe: asked " + std::to_string(buckAsked_) + ", balance " + std::to_string(buckWas_) + " -> " + std::to_string(total));
+        if (total <= buckWas_) WswSay("THE GAME DID NOT TAKE IT", 3500);
+        else WswSay("BUCK ME: " + BuckMoney(total) + (total >= most ? " (FULL)" : ""), 3500);
+    }
     void BankTick() {
         const unsigned long long now = GetTickCount64();
+        BuckTick(now);
         if (now < bankAt_ || !Valid(ctx_.ped)) return;
         bankAt_ = now + 5000;
         unsigned long long size = 0, ped = 0, comp = 0, inner = 0;
@@ -18710,6 +18915,7 @@ static const char* DismemberSet(bool on) {
     void OwnCar(Ctx& c) {
         if (!c.inVehicle || !Valid(c.veh)) { OwnSay("GET IN A CAR FIRST", 3000); return; }
         if (ownStep_) return;
+        if (owLook_ == 1 || owGone_.tries) { OwnSay("WAIT A MOMENT, YOUR CARS ARE BEING READ", 2000); return; }
         if (!exists_("DECOR_EXIST_ON") || !exists_("DECOR_GET_BOOL") || !exists_("DECOR_SET_BOOL") || !exists_("DECOR_SET_INT") || !exists_("_0x30781299D6C7DCAA")) { OwnSay("NOT POSSIBLE IN THIS GAME VERSION"); return; }
         if (OwnMark(c.veh)) { OwnSay("THIS ONE IS ALREADY YOURS", 3000); return; }
         const int cat = VehCatOf(A::GET_ENTITY_MODEL(c.veh));
@@ -18740,7 +18946,7 @@ static const char* DismemberSet(bool on) {
         else if (d == -6) OwnSay("EVERY PARKING SPOT AT YOUR HOMES IS FULL. GET RID OF A CAR FIRST", 8000);
         else if (d == -7) OwnSay("YOU HAVE NO HOME WITH A PARKING SPOT YET", 8000);
         else OwnSay("THE GAME DID NOT TAKE THIS CAR, TRY AGAIN");
-        ownStep_ = 0;
+        ownStep_ = 0, owLook_ = 0, owIn_[1] = false;
     }
     int statWhat_ = -1, statValue_ = 0;
     unsigned long long statUntil_ = 0;
@@ -18857,6 +19063,7 @@ static const char* DismemberSet(bool on) {
     }
     void StatTick() {
         OwnTick(GetTickCount64());
+        OwTick(GetTickCount64());
         CrimTick();
         CrimHoldTick(GetTickCount64());
         if (statWhat_ < 0) {
@@ -19497,7 +19704,8 @@ private:
         {"freecam2", "", "!leo.freecam", "freecam2 [on/off]   [free camera, the game keeps running: W A S D, Space, Ctrl, Shift = fast, Alt = slow, Q E = tilt, H = HUD, T = freeze time, wheel or D-pad = speed. Controller: sticks, RB LB = up down, RT LT = fast slow, D-pad left right = tilt, X = freeze, Y = HUD, B = leave]", 1, "flycam camera drone"},
         {"freezestudio", "", "!leo.freezestudio", "freezestudio [on/off]   [off = the world keeps running in the Photo Studio]", 1, "studiofreeze"},
         {"freezecam", "", "!leo.freezecam", "freezecam [on/off]   [time stands still while Freecam2 is on]", 1, "camfreeze freezetime"},
-        {"ownguns", "", "!weapon.ownguns", "ownguns [on/off]   [every gun you have becomes your own]", 1, "keepguns"},
+        {"ownguns", "", "!weapon.ownguns", "ownguns [on/off]   [guns you find become your own, guns from this menu do not]", 1, "keepguns"},
+        {"owngun", "", "!weapon.ownthis", "owngun   [the gun in your hand becomes your own]", 0, "keepgun mygun"},
         {"freezekarma", "", "!story.crimfreeze", "freezekarma [on/off]   [the criminal profile stays as it is]", 1, "karma lockkarma freezeprofile"},
         {"hidehud", "", "!leo.hidehud", "hidehud [on/off]   [no HUD on the screen]", 1, "hud nohud"},
         {"me", "", "!player.becomeback", "me   [turn back into yourself]", 0, "unbecome back normal"},
@@ -19513,6 +19721,7 @@ private:
         {"wanted", "", "!player.setwanted", "wanted <0-6>   [set your wanted stars]", 2, "stars"},
         {"clearwanted", "", "!player.clearwanted", "clearwanted   [lose the police]", 0, "losecops nostars"},
         {"neverwanted", "", "!player.neverwanted", "neverwanted [on/off]   [no stars and no heat]", 1, "nocops nopolice"},
+        {"buckme", "", "!player.cashamount>player.givebuck", "buckme <amount>   [put money on your Buck Me account]", 2, "buck bank"},
         {"money", "", "!player.cashamount>player.givecash", "money <amount>   [give yourself cash]", 2, "cash givemoney"},
         {"ammo", "", "!weapon.refill", "ammo   [fill up the gun in your hand]", 0, "refill"},
         {"maxammo", "", "!weapon.maxammo", "maxammo   [all the ammo you can carry, every kind]", 0, "fullammo"},
@@ -20132,6 +20341,7 @@ public:
     bool SearchingVehicles() const { return searchId_ == "spawn.model"; }
     bool SearchingFeatures() const { return searchId_ == "@find"; }
     std::string SearchTitle() const {
+        if (searchId_ == "@text:mny.plate") return "TYPE THE PLATE (UP TO 8), ENTER KEEPS IT, ESC PUTS THE OLD ONE BACK";
         if (searchId_ == "@text:mny.svname") return "TYPE A NAME, THEN ENTER";
         if (searchId_ != "@find") return searchId_ == "spawn.model" ? "SEARCH VEHICLES" : searchId_ == "obj.all" ? "SEARCH OBJECTS" : searchId_ == "spawn.pedmodel" ? "SEARCH PEDS" : "SEARCH";
         if (quickCmd_ == 0) return "QUICK BAR: SPAWN VEHICLE";

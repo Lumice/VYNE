@@ -283,6 +283,12 @@ int GrDelete(const unsigned char* guid, std::uint32_t why) {
 }
 static constexpr std::uint32_t kGrWhy[] = {0xE4DF46D5u, 0x518E61DCu, 0xBA153268u, 0x1FD3F26Bu};
 static constexpr int kGrTries = 8;
+int GrDrop(int inv, const unsigned char* guid) {
+    __try {
+        alignas(16) unsigned char g[32] = {}; std::memcpy(g, guid, 16);
+        return static_cast<int>(RawNative("_0x3785B81DE362C478", {InvArg(inv), reinterpret_cast<std::uint64_t>(g)})[0]);
+    } __except (1) { return -1; }
+}
 int GrCount(int inv, const unsigned char* guid) {
     __try {
         alignas(16) unsigned char g[32] = {}; std::memcpy(g, guid, 16);
@@ -347,9 +353,13 @@ void GrTick(std::uint64_t now) {
         if (t >= kGrTries) continue;
         const int many = t < 2 ? 1 : std::clamp(GrCount(inv, g.guid.data()), 1, 50);
         int rc = 0;
-        for (int q = 0; q < many; ++q) rc = GrDelete(g.guid.data(), kGrWhy[t % std::size(kGrWhy)]);
+        unsigned char rec[128];
+        const bool filed = InvRecOf(inv, g.guid.data(), rec) && RecSlot(rec) == kWeaponLockerSlot;
+        if (filed && (t == 0 || t == 1 || t == 5)) rc = GrDrop(inv, g.guid.data());
+        else if (filed && t >= 2) { alignas(16) unsigned char box[16] = {}; std::memcpy(box, rec + 0x14, 16); rc = OgMove(inv, g.guid.data(), box, t & 1 ? 0x2AE8F328u : 0x1D2757A5u); }
+        else for (int q = 0; q < many; ++q) rc = GrDelete(g.guid.data(), kGrWhy[t % std::size(kGrWhy)]);
         if (t == 2) { unsigned char r[128]; char l[150]; std::snprintf(l, sizeof(l), "trainer: remove all guns: %08X %s does not go, filed under %08X, %d of it", g.hash, NameForHash(g.hash), InvRecOf(inv, g.guid.data(), r) ? RecSlot(r) : 0u, many); Log(l); }
-        if (did == 0 || t >= 2) { char b[120]; std::snprintf(b, sizeof(b), "trainer: remove all guns: %08X place %d, way %d -> %d (%zu left)", g.hash, g.place, t + 1, rc, all.size()); Log(b); }
+        if (did == 0 || t >= 2) { char b[120]; std::snprintf(b, sizeof(b), "trainer: remove all guns: %08X place %d, way %d%s -> %d (%zu left)", g.hash, g.place, t + 1, filed ? " (your own)" : "", rc, all.size()); Log(b); }
         ++t;
         if (++did >= 12) break;
     }
@@ -599,11 +609,19 @@ std::vector<SvInst> GcGunsOn() {
 std::uint64_t gcShutAt_ = 0, gcDrawNext_ = 0;
 int gcDrawTries_ = 0;
 unsigned long long gcPick_[2] = {}; int gcPickSlot_ = -1; bool gcPickUsed_ = true; std::uint32_t gcPickGun_ = 0;
+int GcHoverSlot() {
+    static constexpr int kSlot[8] = {0, 1, 6, 7, 3, 5, 2, 4};
+    unsigned long long view = 0; unsigned char m182 = 0, m184 = 0; int a = -1, c = -2;
+    if (!gcScreen_ || !vicat::SnapRead(&view, gcScreen_ + 0xC0, 8) || !vicat::Plausible(view) || !vicat::SnapRead(&m182, view + 0x182, 1) || !vicat::SnapRead(&m184, view + 0x184, 1) || m182 != 1 || m184 != 1 ||
+        !vicat::SnapRead(&a, view + 0xFC, 4) || !vicat::SnapRead(&c, view + 0xFC, 4) || a != c || a < 0 || a > 7) return -1;
+    return kSlot[a];
+}
 void GcHover() {
     unsigned long long h = 0, map = 0, own = 0, me = 0, oe = 0; int slot = -1, n = 0, cnt = 0, at = -1; unsigned mh[2] = {}, oh[2] = {};
-    if (!gcList_ || !vicat::SnapRead(&h, gcList_, 8) || h != gcListType_ || !vicat::SnapRead(&slot, gcList_ + 0x48, 4) || slot < 0 || slot > 7) return;
+    if (!gcList_ || !vicat::SnapRead(&h, gcList_, 8) || h != gcListType_) return;
+    if ((slot = GcHoverSlot()) < 0 && (!vicat::SnapRead(&slot, gcList_ + 0x48, 4) || slot < 0 || slot > 7)) return;
     gcPickSlot_ = slot, gcPick_[0] = gcPick_[1] = 0, gcPickGun_ = 0;
-    if (slot > 3 || !vicat::SnapRead(&map, gcList_ + 0x40, 8) || !vicat::Plausible(map) || !vicat::SnapRead(&own, gcList_ + 0x58, 8) || !vicat::Plausible(own)) return;
+    if (!vicat::SnapRead(&map, gcList_ + 0x40, 8) || !vicat::Plausible(map) || !vicat::SnapRead(&own, gcList_ + 0x58, 8) || !vicat::Plausible(own)) return;
     if (!vicat::SnapRead(&me, map + 0x10, 8) || !vicat::Plausible(me) || !vicat::SnapRead(&n, map + 0x18, 4) || n < 1 || n > 32 || !vicat::SnapRead(mh, me + 0xC, 8) || mh[1] != 16) return;
     if (!vicat::SnapRead(&oe, own + 0x10, 8) || !vicat::Plausible(oe) || !vicat::SnapRead(&cnt, own + 0x18, 4) || cnt < 1 || cnt > 4096 || !vicat::SnapRead(oh, oe + 0xC, 8) || oh[1] != 0x28) return;
     for (int i = 0; i < n; ++i) { int e[4] = {}; if (vicat::SnapRead(e, me + 0x28 + i * 16ull, 16) && e[2] == slot) at = e[3]; }
@@ -618,6 +636,7 @@ void GcLateRead() {
     unsigned long long h = 0, l = 0, arr = 0, own = 0, oe = 0; int slot = -1, n = 0, cnt = 0, found = -1, many = 0; unsigned oh[2] = {};
     if (!gcList_ || !vicat::SnapRead(&h, gcList_, 8) || h != gcListType_) return;
     gcLate_ = false;
+    if (const int real = GcHoverSlot(); real >= 0 && real != (vicat::SnapRead(&slot, gcList_ + 0x48, 4) ? slot : -1)) return;
     if (!vicat::SnapRead(&slot, gcList_ + 0x48, 4) || slot < 0 || slot > 3 || !vicat::SnapRead(&l, gcList_ + 0x50, 8) || !vicat::Plausible(l) || !vicat::SnapRead(&arr, l + 8, 8) || !vicat::Plausible(arr) ||
         !vicat::SnapRead(&n, l + 0x10, 4) || n < 1 || n > 64 || !vicat::SnapRead(&own, gcList_ + 0x58, 8) || !vicat::Plausible(own) || !vicat::SnapRead(&oe, own + 0x10, 8) || !vicat::Plausible(oe) ||
         !vicat::SnapRead(&cnt, own + 0x18, 4) || cnt < 1 || cnt > 4096 || !vicat::SnapRead(oh, oe + 0xC, 8) || oh[1] != 0x28) return;
@@ -662,6 +681,11 @@ bool GcDraw(std::uint64_t now) {
         char l[170]; std::snprintf(l, sizeof(l), "trainer: gun draw: the game asked for nothing; you were on slot %d (%08X): %s", gcPickSlot_, static_cast<unsigned>(gcPickGun_), none ? "empty" : !me ? "its gun is not on you" : SvPl(*me) == 0 ? "its gun is in the hand already" : "drawing its gun"); Log(l);
         if (me && SvPl(*me) != 0) wardhook::drawLo.store(gcPick_[0]), wardhook::drawHi.store(gcPick_[1]), wardhook::drawAt.store(gcShutAt_);
         else if (!none && !me && !gcFromLate_ && GcPull(gcPick_, now)) return true;
+        else if (!none && !me && !gcFromLate_ && !IsFists(ctx_.ped, gcPickGun_)) {
+            GcHold(reinterpret_cast<const unsigned char*>(gcPick_), false); gcTakeUntil_ = 0;
+            std::snprintf(l, sizeof(l), "trainer: gun draw: asked the game for %08X by its number", static_cast<unsigned>(gcPickGun_)); Log(l);
+            return true;
+        }
         if (me && SvPl(*me) != 0) { ++gcDrawTries_, gcDrawNext_ = now + 400, gcTakeUntil_ = now + 1500; GcHold(reinterpret_cast<const unsigned char*>(gcPick_), BeastName(ctx_.ped) != nullptr); return true; }
     }
     if (!gcShutAt_ || at + 30 < gcShutAt_) return false;
@@ -1620,20 +1644,51 @@ void TkTick() {
 }
 struct OgJob { bool on = false; GcGuid guid{}; std::uint32_t hash = 0, kit = 0; std::uint64_t until = 0; } og_;
 std::set<GcGuid> ogNo_; std::uint64_t ogNext_ = 0; int ogBad_ = 0, ogGot_ = 0; bool ogWas_ = false;
-int OgMove(int inv, const unsigned char* guid, const unsigned char* box) {
+int OgMove(int inv, const unsigned char* guid, const unsigned char* box, std::uint32_t to = kWeaponLockerSlot) {
     __try {
         alignas(16) unsigned char kind[0x20] = {}, o[0x50] = {};
         *reinterpret_cast<unsigned long long*>(kind + 0x10) = 0x9D558BEDBAF47087ull;
         *reinterpret_cast<unsigned long long*>(o) = reinterpret_cast<unsigned long long>(kind);
         std::memcpy(o + 0x14, guid, 16), std::memcpy(o + 0x24, box, 16);
-        *reinterpret_cast<std::uint32_t*>(o + 0x34) = kWeaponLockerSlot;
+        *reinterpret_cast<std::uint32_t*>(o + 0x34) = to;
         *reinterpret_cast<std::uint64_t*>(o + 0x38) = 1;
         return static_cast<int>(RawNative("_0x6B17F62D4AAF7658", {InvArg(inv), reinterpret_cast<std::uint64_t>(o)})[0]);
     } __except (1) { return -1; }
 }
+std::set<std::uint32_t> ogLent_; bool ogLentRead_ = false, ogFirst_ = false; std::uint32_t ogWant_ = 0; std::uint64_t ogWantTo_ = 0;
+std::string OgFile() { const std::string r = SvRoot(); return r.empty() ? r : r + "givenguns.txt"; }
+void OgLentWrite() {
+    std::string t; char b[12];
+    for (std::uint32_t h : ogLent_) std::snprintf(b, sizeof(b), "%08X\n", h), t += b;
+    if (const std::string p = OgFile(); !p.empty()) SvPut(p, t);
+}
+void OgLentRead() {
+    if (ogLentRead_) return;
+    const std::string p = OgFile();
+    if (p.empty()) return;
+    ogLentRead_ = true;
+    FILE* f = std::fopen(p.c_str(), "rb");
+    if (!f) { ogFirst_ = true; return; }
+    unsigned h = 0;
+    while (ogLent_.size() < 2000 && std::fscanf(f, "%x", &h) == 1) ogLent_.insert(h);
+    std::fclose(f);
+}
+void OgLend(std::uint32_t hash) {
+    OgLentRead();
+    if (hash && ogLent_.insert(hash).second) OgLentWrite();
+}
+void OgMine() {
+    const std::uint32_t h = SvInHand();
+    if (!SvReal(h)) { WswSay("TAKE A GUN IN YOUR HAND FIRST", 3000); return; }
+    ogWant_ = h, ogWantTo_ = GetTickCount64() + 8000, ogNext_ = 0, ogNo_.clear();
+    if (ogBad_ >= 3) ogBad_ = 0;
+}
 void OgTick(std::uint64_t now) {
+    OgLentRead();
     const Feature* f = Find("weapon.ownguns");
-    if (!f || !f->on) { if (ogWas_) ogWas_ = false, og_ = OgJob{}, ogNo_.clear(), ogBad_ = 0; return; }
+    const bool all1 = f && f->on;
+    if (ogWant_ && now > ogWantTo_ && !og_.on) ogWant_ = 0, WswSay("THE GAME DID NOT TAKE IT AS YOUR OWN GUN", 4000);
+    if (!all1 && !ogWant_ && !og_.on && !ogFirst_) { if (ogWas_) ogWas_ = false, og_ = OgJob{}, ogNo_.clear(), ogBad_ = 0; return; }
     if (!ogWas_) ogWas_ = true, ogGot_ = 0;
     if (now < ogNext_ || ogBad_ >= 3) return;
     ogNext_ = now + (og_.on ? 120 : 900);
@@ -1657,13 +1712,23 @@ void OgTick(std::uint64_t now) {
             if (!there) { GbBack k; k.g.hash = og_.hash; k.name = GcName(GcGun{og_.hash}); if (SvIsRare(og_.kit, og_.hash)) k.g.kit = og_.kit; gbWho_ = PlayerRig(); gbQ_.push_back(std::move(k)); ogBad_ = 3; }
             if (ogBad_ >= 3) WswSay("KEEP YOUR GUNS: THE GAME DID NOT TAKE THEM, STOPPED", 5000);
         }
+        if (og_.hash == ogWant_) WswSay(mine ? "THIS GUN IS YOUR OWN NOW" : "THE GAME DID NOT TAKE IT AS YOUR OWN GUN", 4000), ogWant_ = 0;
         og_ = OgJob{};
         return;
     }
     std::set<std::uint32_t> own;
     for (const GcGun& g : all) if (place(g) == kWeaponLockerSlot) own.insert(g.hash);
+    if (ogFirst_) {
+        ogFirst_ = false;
+        for (const GcGun& g : all) if (!own.count(g.hash)) ogLent_.insert(g.hash);
+        OgLentWrite();
+        std::snprintf(b, sizeof(b), "trainer: own gun: %zu kinds you carry count as given by the menu", ogLent_.size()); Log(b);
+    }
+    if (std::erase_if(ogLent_, [&](std::uint32_t h) { return own.count(h) != 0; })) OgLentWrite();
+    if (ogWant_ && own.count(ogWant_)) WswSay("THIS GUN IS YOUR OWN ALREADY", 3000), ogWant_ = 0;
+    if (!all1 && !ogWant_) return;
     for (const GcGun& g : all) {
-        if (own.count(g.hash) || ogNo_.count(g.guid)) continue;
+        if (own.count(g.hash) || ogNo_.count(g.guid) || (ogWant_ ? g.hash != ogWant_ : ogLent_.count(g.hash) != 0)) continue;
         const unsigned s = place(g);
         if (s != 0x1D2757A5u && s != 0x2AE8F328u) continue;
         alignas(16) unsigned char box[16] = {};

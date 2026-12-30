@@ -2,15 +2,16 @@
 
 <p align="center"><img src="images/vehicle.png" alt="The Vehicle page in VYNE" width="380"></p>
 
-**On this page:** [Open Mechanic Menu](#open-mechanic-menu) · [Vehicle Spawner](#vehicle-spawner) · [Saved cars](#saved-cars) · [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Tricks](#driving-tricks) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Customize Vehicle](#customize-vehicle) · [Tuning](#tuning)
+**On this page:** [Open Mechanic Menu](#open-mechanic-menu) · [Vehicle Spawner](#vehicle-spawner) · [Saved cars](#saved-cars) · [My own cars](#my-own-cars) · [Driving: Speed & power](#driving-speed--power) · [Driving: Handling](#driving-handling) · [Driving: Horn Boost, Jumps & Car Guns](#driving-horn-boost-jumps--car-guns) · [Driving: Autopilot](#driving-autopilot) · [Driving: Condition](#driving-condition) · [Driving: Save & Load](#driving-save--load) · [Protection](#protection) · [Vehicle Options](#vehicle-options) · [Customize Vehicle](#customize-vehicle) · [Mechanic menu](#mechanic-menu)
 
 ## Open Mechanic Menu
 
-The first row: opens the game's own mechanic screen right where you are, with everything free. What VYNE adds to it is under [Tuning](#tuning).
+The first row: opens the game's own mechanic screen right where you are, with everything free. What VYNE adds to it is under [Mechanic menu](#mechanic-menu).
 
-The two rows under it:
+The rows at the bottom of the Vehicle page:
 
 - **Repair vehicle**
+- **Refuel**: fill the tank
 - **Make this car your own**
 
 ## Vehicle Spawner
@@ -26,6 +27,13 @@ The two rows under it:
 - **Save the car I'm in**: every part, paint, wheel, stance and livery on it, and the plate. The name is made for you
 - **Save with a name I type**: type a name, then Enter
 
+## My own cars
+
+The cars the game keeps as yours, one heading for each.
+
+- **Spawn**: puts a copy with the same look and plate next to you
+- **Remove**: the car is no longer yours
+
 ## Driving: Speed & power
 
 - **Acceleration**: x the car's own (1 to 6)
@@ -34,12 +42,13 @@ The two rows under it:
 - **Nitro: hold Left Shift or the horn**
 - **No top speed limit**
 - **Engine running**
-- **Boost speed**: in metres a second (5 to 150)
-- **Boost**
+- **Nitro strength**
+- **Boost now**
+- **Boost button speed**: in km/h
 - **Stop dead**
 - **Engine power boost**: 0.5 to 10
 - **Top speed change, percent**: -99 to 100
-- **Top speed limit**: in metres a second (5 to 300)
+- **Top speed limit**: in km/h
 - **Launch upwards**
 - **Never fall off or fly out**
 - **Speedometer**
@@ -54,21 +63,24 @@ The two rows under it:
 - **No gravity**
 - **Super downforce**: drive on walls and ceilings
 - **Sticky tyres**: hold the road while accelerating
-- **Super brake**: stops the car dead
+- **Super brake**: your brake pedal stops the car at once
 - **Copy handling from this car**
 - **Paste handling onto this car**
 - **Copy handling: drift tune**: drift cars
 
-## Driving: Tricks
+## Driving: Horn Boost, Jumps & Car Guns
 
+- **Horn boost**: faster while the horn sounds
+- **Horn boost strength**
+- **Car jump**: tap the handbrake
+- **Car jump height**
+- **Bunny hop**
+- **Bouncy car**: your car hops by itself
+- **Car guns**: Army cannon on the roof, Machine gun turret, Rocket turret, Side machine guns, Side rocket pods, Flamethrower, Mine dropper. Pick one in the weapon wheel
+- **Take off all car guns**
 - **Auto flip back onto the wheels**
 - **Set on wheels**
 - **Burnout**
-- **Bouncy car**: your car hops by itself
-- **Car jump**: Space or RB
-- **Horn boost**: E or L3: rocket forward
-- **Car guns**: fire or E: blast 24 m ahead
-- **Bunny hop**
 - **Freeze vehicle**
 - **Invisible vehicle**
 
@@ -90,12 +102,22 @@ The two rows under it:
 - **Wreck body**: beat it up; Fix undoes it
 - **Delete**
 
+## Driving: Save & Load
+
+Every car can have its own driving options, also two cars of the same kind.
+
+- **Save the options for this car**: speed, handling, boosts, jumps and protection as they are now
+- **Load this car's options**
+- **Load by itself when I get in**: your normal options are back when you get out
+- **Delete this car's options**: press twice
+
 ## Protection
 
 - **Bulletproof tyres**
 - **Indestructible**
 - **No contact**: pass through cars
 - **Repair vehicle**
+- **Repair (keep deformation)**: runs like new, the dents stay
 - **Auto repair**
 - **No visual damage**
 - **Wheels cannot break**
@@ -111,6 +133,12 @@ The two rows under it:
 - **Eject nearest driver**
 - **Explode**
 - **Delete**
+- **Any mechanic takes any vehicle**
+- **Pay 'n' Spray takes any vehicle**
+- **Every mechanic sells every part**: exclusive parts too
+- **Mechanic: also parts the game switched off**: may be unfinished
+- **Mechanic menu: lamps only where it is dark**
+- **Mechanic menu brightness**: 0 = normal (-3 to 3)
 
 ## Customize Vehicle
 
@@ -124,7 +152,7 @@ The two rows under it:
 - **Disguise my car**: randomize parts + plate
 - **Reset to stock**: take all parts off
 
-### Shine, neon, lights & plate text
+### Shine, neon & lights
 
 - **Shine**: wet look (0 to 1)
 - **Body colour shade**: 0 to 1
@@ -139,8 +167,6 @@ The two rows under it:
 - **Light tint: green**: 0 to 255
 - **Light tint: blue**: 0 to 255
 - **Light tint: apply to this car's lights**
-- **Licence plate text**: type up to 8
-- **Random licence plate**
 
 ### Parts the mechanic doesn't have
 
@@ -196,19 +222,15 @@ The two rows under it:
 - **Vehicle convoy**: nearby cars line up and follow you, up to 8
 - **Vehicle convoy: disband**: cars go back to normal
 
-## Tuning
+## Mechanic menu
 
-- **Open Mechanic Menu**: right where you are. Also the first row of Vehicle
-- **Any mechanic takes any vehicle**
-- **Every mechanic sells every part**: exclusive parts too
-- **Mechanic: also parts the game switched off**: may be unfinished
-- **Mechanic: get unstuck**: ends the shop visit
-- **Mechanic menu: lamps only where it is dark**
-- **Mechanic menu brightness**: 0 = normal (-3 to 3)
+The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyres, tyre style, suspension, camber, wheel spacing, sizes and liveries, on cars and bikes, all free. The car stays still while you try engines, and the camera stays on the wheels while you change them. Other mechanics in the city sell what the game gives them.
 
-The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyres, tyre style, suspension, camber, wheel spacing, sizes and liveries, on cars and bikes, all free. The first tab, **Custom**, has a **Max Out Vehicle** button. The car stays still while you try engines, and the camera stays on the wheels while you change them.
+**License Plate** has every plate in the game and the text. The camera shows the back plate while you type.
 
-**Parts from other cars:** the **Custom** tab also has parts from other vehicles, moved to fit the car you are in. Press a part to put it on and press it again to take it off. **Remove** takes off the one you put on in that category.
+**Custom** has a **Max Out Vehicle** button.
+
+**Parts from other cars:** the **Custom** tab also has parts from other vehicles, moved to fit the car you are in. Going over a part only shows it on the car. **Apply** keeps it, and the same button then says **Remove**.
 
 | Part of the car | Categories |
 |---|---|
@@ -218,18 +240,6 @@ The mechanic menu is the game's own screen. VYNE adds more tabs to it: rims, tyr
 | Off-road | Bullbars, skidplates, step plates, towing, truck beds and their accessories |
 | Inside | Seats, roll cages, interiors, interior accessories |
 | Weapons | Turrets, guns and rockets |
-
-### More
-
-- **Paint**: 160 colours on the main colour, second colour, third colour or trim
-- **Custom paint**: red, green and blue sliders, puts on the nearest paint the car has
-- **Livery**: 0 to 30
-- **Every part of this car by group**: full-car styles, parts, wheels and tyres, adjustments, performance, lights and windows, cosmetics, interior, plates and extras. Each group has a search and a row to take the part off
-- **Wheels and stance, front and rear**: ride height, camber, track width, rim offset, rim size, wheel radius and wheel width
-- **Both wheels at once**: changes front and rear together
-- **Shop lists**: 16 lists such as paint types and respray colours, put on the car directly
-- **Dirt**: 0 to 15
-- **Top speed change**: -90 to 300 percent
 
 ---
 

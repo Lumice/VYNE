@@ -184,6 +184,7 @@ Everything you can carry, by kind. **Left / Right** on a row picks how many, up 
 - **Eat or drink it**: a bite or a sip of what is in your hand. In the game: click, or R2 on a controller
 - **Remove stash bag**: takes the stash bag off you, with everything in it. It asks first when something is in it
 - **Cash amount**: in dollars (100 to 1000000)
+- **Add to Buck Me**: puts the amount above on your Buck Me account
 - **Give cash: amount above**
 - **Go past the game's limits**: carry up to 9999 of the things that stack
 - **Stop giving**: stops a long list that is still coming in

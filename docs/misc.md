@@ -2,7 +2,14 @@
 
 <p align="center"><img src="images/misc.png" alt="The Misc page in VYNE" width="380"></p>
 
-**On this page:** [Powers](#powers) · [Free camera](#free-camera) · [Overlay](#overlay) · [ESP and crosshair](#esp-and-crosshair) · [Screen and sound](#screen-and-sound) · [Shader debug](#shader-debug) · [Logging](#logging) · [Addons](#addons)
+**On this page:** [Save & Load](#save--load) · [Powers](#powers) · [Free camera](#free-camera) · [Overlay](#overlay) · [ESP and crosshair](#esp-and-crosshair) · [Screen and sound](#screen-and-sound) · [Shader debug](#shader-debug) · [Logging](#logging) · [Addons](#addons)
+
+## Save & Load
+
+- **Menu settings**: save every switch and slider you changed, load it again, or load it at every start
+- **Cars**: the same page as Vehicle > Saved cars
+- **Weapon loadouts**: the same page as Weapons > Saved loadouts
+- **Body shapes**: the same page as Avatar Editor > Body shape > Saved body shapes
 
 ## Powers
 
